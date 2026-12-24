@@ -63,6 +63,24 @@ jobs:
           name: coverage
           path: coverage.xml
 
+  visuals:
+    name: Map regression and responsive dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.12"
+      - name: Check both themes in headless Chrome
+        run: uv run --locked --extra app --extra highs --with playwright python scripts/check_visuals.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-checks
+          path: out/visuals/*.png
+
   docs:
     name: Docs build
     runs-on: ubuntu-latest

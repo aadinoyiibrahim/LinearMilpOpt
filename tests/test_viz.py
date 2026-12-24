@@ -161,16 +161,33 @@ def test_tsp_figures_include_subtour_replay() -> None:
         assert replay.frames[-1].layout.title.text == "optimal tour"
 
 
-def test_cvrp_figures() -> None:
+def test_cvrp_figures(tmp_path: Path) -> None:
     from linearmilpopt.problems.cvrp import CVRPInstance, CVRPModel
     from linearmilpopt.viz import routing
+    from linearmilpopt.viz.theme import palette
 
     model = CVRPModel(CVRPInstance.random(8, seed=1, capacity=50))
     sol = model.solve().solution
     assert sol is not None
     figs = routing.cvrp_figures(model.data, sol)
     assert len(figs) >= 2
-    assert len(figs[1].data[0].x) == len(sol.routes)  # one load bar per route
+
+    for dark in (False, True):
+        routes = routing.route_map(model.data, sol, dark=dark)
+        pin, warehouse = routes.layout.shapes
+        assert pin.fillcolor == palette(dark).depot
+        assert warehouse.fillcolor == palette(dark).surface
+        assert model.data.coords is not None
+        for layer in (pin, warehouse):
+            assert layer.xsizemode == layer.ysizemode == "pixel"
+            assert (layer.xanchor, layer.yanchor) == tuple(model.data.coords[0])
+    bars = figs[1].data[0]
+    assert list(bars.x) == list(sol.loads)
+    for k in range(len(sol.routes)):
+        assert figs[0].data[k].line.color == bars.marker.color[k]
+        assert figs[0].data[k].name == bars.y[k]
+    report = write_report(tmp_path / "fleet.html", "Routes", figs, kpis={}).read_text()
+    assert '<div class="fleet"><section>' in report
 
 
 def test_report_does_not_autoplay(tmp_path: Path) -> None:
@@ -253,8 +270,47 @@ def test_german_network_maps(preset: str) -> None:
     else:
         figures = [routing.route_map(model.data, sol)]
     for fig in figures:
-        assert len(fig.layout.shapes) == 2
+        layers = [shape.name for shape in fig.layout.shapes]
+        assert layers.count("Depot") == (2 if preset == "cvrp" else 0)
+        assert len([name for name in layers if name != "Depot"]) == 2
         assert fig.layout.height >= 780
         assert fig.layout.plot_bgcolor == fig.layout.paper_bgcolor
         assert fig.layout.annotations
         assert all(trace.type == "scatter" for trace in fig.data)
+
+
+def test_transport_analysis(solved: Any) -> None:
+    import numpy as np
+
+    model, result = solved
+    inst, sol = model.data, result.solution
+    for mode, expected in {
+        "flow": sol.flow,
+        "demand": 100 * sol.flow / inst.demand,
+        "capacity": 100 * sol.flow / inst.supply[:, None],
+        "cost": inst.cost * sol.flow,
+    }.items():
+        trace = tviz.flow_matrix(inst, sol, mode=mode).data[0]
+        order = [inst.sinks.index(city) for city in trace.x]
+        np.testing.assert_allclose(np.nan_to_num(trace.z), expected[:, order], atol=1e-6)
+        assert np.all(np.diff(sol.flow.argmax(axis=0)[order]) >= 0)
+    top = tviz.shadow_prices(inst, sol, limit=3)
+    np.testing.assert_allclose(top.data[0].x, sorted(sol.demand_duals)[-3:])
+    util = tviz.depot_utilisation(inst, replace(sol, supply_duals=None))
+    assert "saving" not in util.data[0].hovertemplate
+    assert util.layout.shapes[0].x0 == 100
+
+
+def test_export_theme_and_formats(solved: Any, tmp_path: Path) -> None:
+    from linearmilpopt.viz.export import image_options
+    from linearmilpopt.viz.theme import DARK
+
+    model, result = solved
+    fig = tviz.flow_matrix(model.data, result.solution, dark=True)
+    assert image_options(fig, "svg")["scale"] == 1
+    assert image_options(fig)["scale"] == 3
+    page = write_report(tmp_path / "dark.html", "Transport", [fig], kpis={}, dark=True).read_text()
+    assert f"background:{DARK.surface}" in page
+    assert 'data-format="svg"' in page and 'data-format="png"' in page
+    assert "window.print()" in page
+    assert '<script src="https://cdn.plot.ly' not in page

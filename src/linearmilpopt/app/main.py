@@ -16,10 +16,10 @@ import pandas as pd
 import streamlit as st
 
 from linearmilpopt.app import logic
+from linearmilpopt.app.appearance import ASSETS, page_header, sidebar_logo, stylesheet
 from linearmilpopt.core.backends import available_backends
 from linearmilpopt.core.config import ProblemKind, RunConfig
 
-ASSETS = Path(__file__).parent / "assets"
 LOGO_MARK = ASSETS / "logo_mark.png"
 
 st.set_page_config(page_title="LinearMilpOpt", page_icon=str(LOGO_MARK), layout="wide")
@@ -36,7 +36,7 @@ COLUMN_NAMES = {
 def render_specs(
     specs: list[logic.WidgetSpec], defaults: dict[str, Any], prefix: str
 ) -> dict[str, Any]:
-    """Draw one input per spec; ``prefix`` scopes widget state to the current preset."""
+    """Draw one input per spec; ``prefix`` scopes widget state to the selected configuration."""
     values: dict[str, Any] = {}
     for spec in specs:
         label = spec.name.replace("_", " ")
@@ -78,60 +78,84 @@ def render_specs(
 def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
     """All settings; returns the problem, a validated config (or None) and the chart theme."""
     sb = st.sidebar
-    sb.subheader("LinearMilpOpt")
+    sb.html(sidebar_logo())
     kind: ProblemKind = sb.selectbox(
         "Problem", list(logic.PROBLEMS), format_func=lambda k: logic.PROBLEMS[k], key="kind"
     )
-    presets = logic.presets(kind)
-    names = [*presets, "(custom)"]
-    preset_name = sb.selectbox("Preset", names, key=f"preset:{kind.value}")
-    base = presets.get(preset_name)
-    prefix = f"{kind.value}:{preset_name}"
-
     choices = logic.instance_choices(kind)
     if not choices:
         sb.error("No instance available. Download data with `uv run linearmilpopt data ...`.")
         return kind, None, False
+
+    configs = logic.presets(kind)
+    # Keep the existing default datasets, including German transport and berlin52.
+    defaults: dict[str, str] = {}
+    for cfg in configs.values():
+        src, ident = cfg.instance.source, cfg.instance.id
+        if src in choices and ident is not None and ident in choices[src]:
+            defaults.setdefault(src, ident)
+
     sources = list(choices)
-    default_source = (
-        base.instance.source if base and base.instance.source in choices else sources[0]
+    source = sb.selectbox(
+        "Data source",
+        sources,
+        index=sources.index(next(iter(defaults), sources[0])),
+        format_func=lambda s: logic.SOURCE_LABELS.get(s, s),
+        key=f"source:{kind.value}",
     )
+    ids = choices[source]
+    instance_id = defaults.get(source, ids[0])
+    if len(ids) > 1 or source not in ("synthetic", "geonames-de"):
+        instance_id = sb.selectbox(
+            "Instance", ids, index=ids.index(instance_id), key=f"instance:{kind.value}:{source}"
+        )
+    prefix = f"{kind.value}:{source}:{instance_id}"
+    summary = sb.empty() if kind == ProblemKind.CVRP else None
+    specs = logic.widget_specs(logic.params_model(kind, source))
+    parameters = sb.expander("Instance settings") if specs or source == "synthetic" else None
+    matches = {
+        name: cfg
+        for name, cfg in configs.items()
+        if cfg.instance.source == source and cfg.instance.id == instance_id
+    }
+    with sb.expander("Model settings"):
+        base = next(iter(matches.values()), None)
+        if len(matches) > 1:
 
-    with sb.expander("Instance", expanded=base is None):
-        source = st.selectbox(
-            "Source",
-            sources,
-            index=sources.index(default_source),
-            format_func=lambda s: logic.SOURCE_LABELS.get(s, s),
-            key=f"{prefix}:source",
-        )
-        ids = choices[source]
-        default_id = base.instance.id if base and base.instance.id in ids else ids[0]
-        instance_id = st.selectbox(
-            "Instance", ids, index=ids.index(default_id), key=f"{prefix}:{source}:id"
-        )
-        seed = int(base.instance.seed) if base else 0
-        if source == "synthetic":
-            seed = int(
-                st.number_input(
-                    "Random seed", value=seed, min_value=0, step=1, key=f"{prefix}:seed"
-                )
+            def config_label(name: str) -> str:
+                problem_name = matches[name].problem.name
+                if problem_name == instance_id:
+                    return "Standard"
+                return problem_name.removeprefix(instance_id + "-").replace("_", " ").capitalize()
+
+            selected = st.selectbox(
+                "Configuration",
+                list(matches),
+                format_func=config_label,
+                key=f"{prefix}:configuration",
             )
-        same_source = base is not None and base.instance.source == source
-        params = render_specs(
-            logic.widget_specs(logic.params_model(kind, source)),
-            dict(base.instance.params) if same_source and base else {},
-            f"{prefix}:{source}:params",
-        )
-
-    with sb.expander("Model", expanded=False):
+            base = matches[selected]
+            prefix = f"{prefix}:{selected}"
         options = render_specs(
             logic.widget_specs(logic.options_model(kind)),
             dict(base.model) if base else {},
             f"{prefix}:model",
         )
+    seed = base.instance.seed if base else 0
+    params = {}
+    if parameters is not None:
+        with parameters:
+            if source == "synthetic":
+                seed = int(
+                    st.number_input(
+                        "Random seed", value=seed, min_value=0, step=1, key=f"{prefix}:seed"
+                    )
+                )
+            params = render_specs(
+                specs, dict(base.instance.params) if base else {}, f"{prefix}:params"
+            )
 
-    with sb.expander("Solver", expanded=False):
+    with sb.expander("Solver settings"):
         backends = ["auto", *(b.value for b in available_backends())]
         default_backend = base.solver.backend.value if base else "auto"
         backend = st.selectbox(
@@ -142,33 +166,46 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
             "Time limit (s)", value=float(base.solver.time_limit if base else 60.0), min_value=1.0,
             max_value=3600.0, key=f"{prefix}:time_limit",
         )  # fmt: skip
-        gap_choices = [0.0, 1e-4, 1e-3, 1e-2, 5e-2]
         default_gap = base.solver.mip_gap if base else 1e-4
+        gap_choices = sorted({0.0, 1e-4, 1e-3, 1e-2, 5e-2, default_gap})
         mip_gap = st.select_slider(
-            "Relative MIP gap", gap_choices, value=min(gap_choices, key=lambda g: abs(g - default_gap)),
+            "Relative MIP gap", gap_choices, value=default_gap,
             format_func=lambda g: f"{100 * g:g}%", key=f"{prefix}:gap",
         )  # fmt: skip
         native = (
             {"gurobi": dict(base.solver.gurobi), "highs": dict(base.solver.highs)} if base else {}
         )
         if any(native.values()):
-            st.caption(f"Native parameters from the preset: {json.dumps(native)}")
+            st.caption(f"Native solver parameters: {json.dumps(native)}")
 
-    dark = sb.toggle("Dark charts", value=False, key="dark")
+    dark = sb.toggle("Dark mode", value=False, key="dark")
     try:
         cfg = logic.build_config(
             kind,
-            base.problem.name if base else f"custom-{kind.value}",
+            base.problem.name if base else instance_id,
             source=source,
             instance_id=instance_id,
             seed=seed,
             params=params,
             options=options,
-            solver={"backend": backend, "time_limit": time_limit, "mip_gap": mip_gap, **native},
+            solver={
+                **(base.solver.model_dump(exclude={"export"}) if base else {}),
+                "backend": backend,
+                "time_limit": time_limit,
+                "mip_gap": mip_gap,
+            },
         )
     except ValueError as exc:
         sb.error(f"Invalid settings: {exc}")
         return kind, None, dark
+    if summary is not None:
+        built = preview(cfg.model_copy(update={"solver": type(cfg.solver)()}).model_dump_json())
+        if built.model is not None:
+            data = built.model.data
+            details = f"{data.n - 1} customers · {data.vehicles} vehicles  \nCapacity **{data.capacity:g}**"
+            if data.reference is not None:
+                details += f" · Known optimum **{data.reference:,.0f}**"
+            summary.caption(details)
     return kind, cfg, dark
 
 
@@ -184,25 +221,33 @@ def chart(fig: Any, dark: bool) -> None:
     Backgrounds are pinned explicitly: otherwise Streamlit paints the chart with
     its secondary background colour.
     """
+    from linearmilpopt.viz.export import chart_config
     from linearmilpopt.viz.theme import palette
 
     surface = palette(dark).surface
     fig.update_layout(paper_bgcolor=surface, plot_bgcolor=fig.layout.plot_bgcolor or surface)
-    st.plotly_chart(fig, width="stretch", theme=None)
+    st.plotly_chart(
+        fig,
+        width="stretch",
+        theme=None,
+        config=chart_config(fig, st.session_state.get("image_type", "png")),
+    )
 
 
 def stored_result(name: str, key: str) -> Any:
     """A stored result for the current problem kind (``None`` if absent or for another kind).
 
     Results stay in the session while settings change, so that the page can
-    say they are stale - but a result of a different problem type is never shown.
+    say they are stale - but results from other datasets are hidden.
     """
     stored = st.session_state.get(f"result:{name}")
     if stored is None:
         return None
     stored_key, value = stored
-    same_kind = json.loads(stored_key)["problem"]["kind"] == json.loads(key)["problem"]["kind"]
-    if not same_kind:
+    previous, current = json.loads(stored_key), json.loads(key)
+    if previous["problem"] != current["problem"] or any(
+        previous["instance"][field] != current["instance"][field] for field in ("source", "id")
+    ):
         return None
     if stored_key != key:
         st.warning("Settings changed since this result was computed.", icon=":material/history:")
@@ -262,7 +307,8 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
         cols[5].metric("Backend", result.raw.backend, help=f"version {result.raw.backend_version}")
     if s.get("reference") is not None:
         dev = s["reference_gap"]
-        st.caption(f"Published optimum **{s['reference']:,g}** · deviation {dev:.2e}")
+        deviation = f" · deviation {dev:.2e}" if dev is not None else ""
+        st.caption(f"Published optimum **{s['reference']:,g}**{deviation}")
     if result.violations:
         st.error("Independent validation failed:\n\n- " + "\n- ".join(result.violations[:10]))
     elif result.solution is not None:
@@ -280,9 +326,22 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
     from linearmilpopt.viz import figures_for
 
     figures = figures_for(outcome.model.kind.value, outcome.model.data, result.solution, dark=dark)
+    if getattr(outcome.model.data, "region", None) == "DE":
+        from linearmilpopt.viz.maps import set_layers
+
+        with st.sidebar.expander("Map layers"):
+            labels = st.checkbox("City labels", True, key="map_labels")
+            states = st.checkbox("State boundaries", True, key="map_states")
+        for fig in figures:
+            set_layers(fig, labels=labels, states=states)
     if transport:
         from linearmilpopt.problems.transport import TOL
-        from linearmilpopt.viz.transport import overview_map
+        from linearmilpopt.viz.transport import (
+            MATRIX_MODES,
+            flow_matrix,
+            overview_map,
+            shadow_prices,
+        )
 
         left, right = st.columns([1.55, 1])
         with right:
@@ -301,23 +360,82 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
             )
         with left:
             chart(overview_map(figures[0], inst, sol, focus, dark=dark), dark)
-        with st.expander(
-            "Analysis · shadow prices and shipment matrix"
-            if sol.demand_duals is not None
-            else "Analysis · shipment matrix"
-        ):
-            for fig in figures[2:]:
-                chart(fig, dark)
+        with st.expander("Analysis · allocations, routes and marginal costs"):
+            matrix, routes, sensitivity = st.tabs(["Allocations", "Routes", "Marginal costs"])
+            with matrix:
+                mode = st.selectbox(
+                    "Matrix values",
+                    list(MATRIX_MODES),
+                    format_func=MATRIX_MODES.__getitem__,
+                    key="matrix_mode",
+                )
+                st.caption(
+                    "Customers are grouped by their primary depot. Blank cells are unused routes."
+                )
+                chart(flow_matrix(inst, sol, mode=mode, dark=dark), dark)
+            with routes:
+                rows = [
+                    {
+                        "Depot": inst.sources[i],
+                        "Customer": inst.sinks[j],
+                        "Units": flow,
+                        f"Distance ({inst.cost_unit})": float(inst.cost[i, j]),
+                        "Cost": float(flow * inst.cost[i, j]),
+                    }
+                    for i, j, flow in sol.routes()
+                ]
+                table = pd.DataFrame(rows)
+                st.dataframe(table, hide_index=True, width="stretch")
+                st.download_button(
+                    "Routes (CSV)",
+                    table.to_csv(index=False).encode("utf-8-sig"),
+                    "routes.csv",
+                    "text/csv",
+                )
+            with sensitivity:
+                if sol.demand_duals is None:
+                    st.info("Demand shadow prices are unavailable for this solve.")
+                else:
+                    st.caption(
+                        "Local change in objective per extra unit of demand, while the current LP basis remains valid."
+                    )
+                    show_all = len(inst.sinks) <= 10 or st.checkbox(
+                        "Show all customers", key="all_prices"
+                    )
+                    chart(shadow_prices(inst, sol, dark=dark, limit=None if show_all else 10), dark)
+    elif kind == ProblemKind.CVRP:
+        from copy import deepcopy
+
+        inst, sol = outcome.model.data, result.solution
+        network, loads = st.columns([1.45, 1])
+        with network:
+            route_map = deepcopy(figures[0])
+            route_map.update_layout(height=625 if inst.region == "DE" else 485)
+            chart(route_map, dark)
+        with loads:
+            chart(figures[1], dark)
+            used = len(sol.routes)
+            st.caption(
+                f"{used} of {inst.vehicles} vehicles used · "
+                f"{sum(sol.loads) / (used * inst.capacity):.1%} of dispatched capacity"
+            )
+        for fig in figures[2:]:
+            chart(fig, dark)
     else:
         for fig in figures:
             chart(fig, dark)
 
     from linearmilpopt.viz.report import model_subtitle, run_kpis, write_report
 
+    kpis = run_kpis(s)
+    if transport:
+        kpis.pop("Gap", None)
+        kpis["Active routes"] = len(sol.routes())
+        kpis["Capacity used"] = f"{shipped / capacity:.1%}" if capacity else "—"
     with tempfile.TemporaryDirectory() as tmp:
         path = write_report(
             Path(tmp) / "report.html", f"{cfg.problem.name} · {kind.value}", figures,
-            kpis=run_kpis(s), subtitle=model_subtitle(s),
+            kpis=kpis, subtitle=model_subtitle(s), dark=dark,
         )  # fmt: skip
         html = path.read_bytes()
     c1, c2 = st.columns(2)
@@ -330,18 +448,86 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
     )  # fmt: skip
 
 
-def show_compare(cfg: RunConfig, key: str) -> None:
-    """Same model on every installed backend."""
-    st.write("Solve the current model with every installed backend and compare.")
-    if st.button("Run all backends", key="compare", icon=":material/compare_arrows:"):
-        with st.spinner("Solving with each backend ..."):
-            st.session_state["result:compare"] = (key, logic.compare_backends(cfg))
-    rows = stored_result("compare", key)
-    if rows is None:
+def comparison_settings(cfg: RunConfig, tab: str, solves: int) -> RunConfig:
+    """Give interactive CVRP comparisons a separate, visible time budget."""
+    if cfg.problem.kind != ProblemKind.CVRP:
+        return cfg
+    limit = st.number_input(
+        "Seconds per solve",
+        min_value=1.0,
+        max_value=3600.0,
+        value=min(10.0, cfg.solver.time_limit),
+        step=1.0,
+        key=f"{tab}:limit:{cfg.instance.source}:{cfg.instance.id}:{cfg.solver.time_limit}",
+        help="Applies to this tab only. Increase it to allow longer searches.",
+    )
+    st.caption(
+        f"{solves} sequential solves · up to about {limit * solves:g} seconds of solver time. "
+        "The Solution tab keeps its own time limit."
+    )
+    return logic.comparison_config(cfg, limit)
+
+
+def comparison_table(target: Any, rows: list[dict[str, Any]]) -> None:
+    """Show completed rows, including missing objectives on time limits."""
+    table = pd.DataFrame(rows)
+    for col, digits in (("root_gap", 3), ("gap", 3), ("lp_bound", 3), ("runtime_s", 3)):
+        if col in table:
+            values = pd.to_numeric(table[col], errors="coerce")
+            if col in ("root_gap", "gap"):
+                values = values * 100
+            table[col] = values.round(digits)
+    target.dataframe(
+        table.rename(columns={**COLUMN_NAMES, "gap": "gap (%)"}), hide_index=True, width="stretch"
+    )
+
+
+def comparison_notes(rows: list[dict[str, Any]]) -> None:
+    """Distinguish a time-limited incumbent from an optimal solution."""
+    for row in rows:
+        label = row.get("variant") or row["backend"]
+        if row["status"] == "error":
+            st.error(f"{label} · {row['message']}")
+        elif row["status"] == "time_limit":
+            detail = (
+                "Feasible solution found, optimality unproven."
+                if row.get("valid")
+                else "No validated solution returned."
+            )
+            st.warning(f"{label} reached the time limit. {detail}")
+
+
+def show_compare(cfg: RunConfig) -> None:
+    """Compare installed solvers, publishing one row at a time."""
+    backends = list(available_backends())
+    st.write("Compare the current model across installed solvers.")
+    cfg = comparison_settings(cfg, "compare", len(backends))
+    key = cfg.model_dump_json()
+    if cfg.problem.kind == ProblemKind.CVRP and cfg.model.get("formulation") == "two_index":
+        st.caption(
+            "HiGHS may solve the model many times to enforce vehicle capacity. Gurobi adds cuts during one search."
+        )
+    run = st.button("Run all backends", key="compare", icon=":material/compare_arrows:")
+    table = st.empty()
+    if run:
+        rows = []
+        for i, name in enumerate(backends, 1):
+            with st.spinner(f"{i} of {len(backends)} · Solving with {name.value}", show_time=True):
+                try:
+                    row = logic.backend_row(cfg, name.value)
+                except Exception as exc:
+                    row = {"backend": name.value, "status": "error", "message": str(exc)}
+                rows.append(row)
+            if i < len(backends):
+                comparison_table(table, rows)
+        st.session_state["result:compare"] = (key, rows)
+    stored = stored_result("compare", key)
+    if not stored:
         return
-    st.dataframe(pd.DataFrame(rows).rename(columns=COLUMN_NAMES), hide_index=True, width="stretch")
-    objectives = [r["objective"] for r in rows if r.get("objective") is not None]
-    if len(objectives) > 1:
+    comparison_table(table, stored)
+    comparison_notes(stored)
+    objectives = [r["objective"] for r in stored if r.get("valid") and r["status"] == "optimal"]
+    if len(objectives) == len(stored) and len(objectives) > 1:
         spread = (max(objectives) - min(objectives)) / max(1.0, abs(objectives[0]))
         if spread < 1e-6:
             st.success("All backends agree on the objective.")
@@ -349,52 +535,65 @@ def show_compare(cfg: RunConfig, key: str) -> None:
             st.warning(f"Objectives differ by {spread:.2e} (relative).")
 
 
-def show_variants(cfg: RunConfig, key: str, dark: bool) -> None:
-    """Formulation study: LP bound, root gap, effort."""
+def show_variants(cfg: RunConfig, dark: bool) -> None:
+    """Compare formulations without losing successful rows if another run fails."""
     from linearmilpopt.core.study import run_variants
     from linearmilpopt.problems import registry
-    from linearmilpopt.solvers import LicenseLimitError
 
     variants = registry.MODEL_CLASSES[cfg.problem.kind].variants()
     if not variants:
         st.info("This problem has a single formulation.")
         return
-    st.write(
-        "Each formulation is solved twice: its **LP relaxation** (with lazy constraints "
-        "applied by row generation) and the **MIP**. The root gap measures how tight it is."
-    )
-    if st.button("Compare formulations", key="variants", icon=":material/science:"):
-        with st.spinner(f"Solving {len(variants)} formulations ..."):
-            built = logic.build_model(cfg)
-            if built.model is None:
-                st.session_state["result:variants"] = (key, built.error)
-            else:
+    st.write("Each formulation runs an LP relaxation followed by an integer solve.")
+    cfg = comparison_settings(cfg, "variants", 2 * len(variants))
+    key = cfg.model_dump_json()
+    run = st.button("Compare formulations", key="variants", icon=":material/science:")
+    table = st.empty()
+    if run:
+        built = logic.build_model(cfg)
+        if built.model is None:
+            st.error(built.error)
+            return
+        rows = []
+        results = []
+        phase = st.empty()
+        for i, (name, overrides) in enumerate(variants.items(), 1):
+            with st.spinner(f"{i} of {len(variants)} · {name}", show_time=True):
                 try:
-                    st.session_state["result:variants"] = (
-                        key,
-                        run_variants(built.model, cfg.solver),
-                    )
-                except LicenseLimitError as exc:
-                    st.session_state["result:variants"] = (
-                        key,
-                        f"{exc} Compact formulations grow as n².",
-                    )
-    results = stored_result("variants", key)
-    if results is None:
+                    result = run_variants(
+                        built.model, cfg.solver, variants={name: overrides}, on_phase=phase.caption
+                    )[0]
+                    results.append(result)
+                    row = result.row()
+                    row["LP status"] = result.relaxation.status.value
+                    row["gap"] = result.result.raw.gap
+                except Exception as exc:
+                    row = {"variant": name, "status": "error", "message": str(exc)}
+                rows.append(row)
+            if i < len(variants):
+                comparison_table(table, rows)
+        phase.empty()
+        st.session_state["result:variants"] = (key, (rows, results))
+    stored = stored_result("variants", key)
+    if stored is None:
         return
-    if isinstance(results, str):
-        st.error(results)
+    rows, results = stored
+    comparison_table(table, rows)
+    comparison_notes(rows)
+    if not results:
         return
-    table = pd.DataFrame([r.row() for r in results])
-    table["root_gap"] = (100 * table["root_gap"]).round(3)
-    table["lp_bound"] = table["lp_bound"].round(3)
-    table["runtime_s"] = table["runtime_s"].round(3)
-    st.dataframe(table.rename(columns=COLUMN_NAMES), hide_index=True, width="stretch")
     from linearmilpopt.viz import mip
 
-    for fig in [mip.variant_root_gaps(results, dark=dark), *mip.variant_effort(results, dark=dark)]:
+    if any(r.root_gap is not None for r in results):
+        st.caption(
+            "Root gap uses the best solution found for each formulation. A time-limited solution can overstate the gap."
+        )
+        chart(mip.variant_root_gaps(results, dark=dark), dark)
+    for fig in mip.variant_effort(results, dark=dark):
         chart(fig, dark)
-    chart(mip.variant_progress(results, dark=dark), dark)
+    progress = mip.variant_progress(results, dark=dark)
+    if progress.data:
+        chart(progress, dark)
 
 
 def show_model(cfg: RunConfig, built: logic.Outcome) -> None:
@@ -446,8 +645,19 @@ def show_model(cfg: RunConfig, built: logic.Outcome) -> None:
 def main() -> None:
     """Draw the page."""
     kind, cfg, dark = sidebar()
-    st.subheader(logic.PROBLEMS[kind])
+    st.html(stylesheet(dark))
+    with st.sidebar.expander("Figure downloads"):
+        st.selectbox(
+            "Camera format",
+            ["png", "svg"],
+            format_func=lambda x: "PNG · 3×" if x == "png" else "SVG",
+            key="image_type",
+        )
+        st.caption(
+            "Use the camera on a chart to save it. Open the HTML report to print or save a PDF."
+        )
     if cfg is None:
+        st.subheader(logic.PROBLEMS[kind])
         return
     key = cfg.model_dump_json()
     built = preview(cfg.model_copy(update={"solver": type(cfg.solver)()}).model_dump_json())
@@ -456,10 +666,13 @@ def main() -> None:
         return
     stats = built.model.build().stats()
     source = logic.SOURCE_LABELS.get(cfg.instance.source or "", cfg.instance.source)
-    st.caption(
-        f"{source} · {cfg.instance.id} · {cfg.problem.name} · "
-        f"{stats['variables']:,} variables · {stats['constraints']:,} constraints"
-    )
+    if cfg.instance.source == "geonames-de":
+        dataset = f"Germany · {cfg.instance.params['n_cities']} cities · GeoNames"
+    elif cfg.instance.source == "synthetic":
+        dataset = f"Synthetic data · Seed {cfg.instance.seed}"
+    else:
+        dataset = f"{source} · {cfg.instance.id}"
+    st.html(page_header(logic.PROBLEMS[kind], dataset, stats["variables"], stats["constraints"]))
     if warning := logic.licence_warning(built.model, cfg.solver.backend.value):
         st.warning(warning, icon=":material/warning:")
 
@@ -473,10 +686,10 @@ def main() -> None:
     with solution:
         show_solution(kind, cfg, key, dark)
     with compare:
-        show_compare(cfg, key)
+        show_compare(cfg)
     if formulations is not None:
         with formulations:
-            show_variants(cfg, key, dark)
+            show_variants(cfg, dark)
     with model:
         show_model(cfg, built)
 

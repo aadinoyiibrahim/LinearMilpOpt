@@ -1,14 +1,7 @@
-"""Render the README animation: the optimal transport plan between German cities.
+"""Render the German transport preset with Plotly and headless Chrome.
 
-Solves ``configs/transport_de_cities.toml`` and draws the shipments one route at
-a time, largest first, with the running cost; the last frame states the
-optimum and the independent feasibility check. Figures come from
-``linearmilpopt.viz.transport.flow_map``, so the GIF matches the dashboard.
-
-    uv run --with kaleido python scripts/make_readme_gif.py
-
-Static export needs kaleido (not a project dependency) and Chrome; if Chrome is
-missing, run ``uv run --with kaleido plotly_get_chrome`` once.
+Run from the repository root with
+``uv run --extra app --extra highs --with playwright python scripts/make_readme_gif.py``.
 """
 
 from __future__ import annotations
@@ -18,134 +11,122 @@ import io
 from pathlib import Path
 
 import numpy as np
-import plotly.graph_objects as go
-import plotly.io as pio
 from PIL import Image
+from playwright.sync_api import sync_playwright
+from plotly.offline import get_plotlyjs
 
-from linearmilpopt.core.config import load_config
+from linearmilpopt.core.config import BackendName, load_config
+from linearmilpopt.core.result import SolveStatus
 from linearmilpopt.problems.registry import model_from_config
 from linearmilpopt.problems.transport import TransportInstance, TransportSolution
-from linearmilpopt.viz.theme import palette
+from linearmilpopt.viz.theme import LIGHT
 from linearmilpopt.viz.transport import flow_map
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG = ROOT / "configs" / "transport_de_cities.toml"
+CONFIG = ROOT / "configs/transport_de_cities.toml"
 OUT = ROOT / "docs" / "assets" / "transport_flows.gif"
-SIZE = 720  # px, square: Germany is taller than wide
+
+PAGE = """<!doctype html><meta charset="utf-8"><style>
+body{margin:0;color:#163b65;font:16px Arial,sans-serif}
+header{margin:22px 26px 0;height:76px;display:grid;grid-template-columns:1fr auto;
+align-items:center;gap:6px 12px}
+small{font-size:13px;font-weight:bold;letter-spacing:1.6px;color:#007869}
+strong{font-size:22px}span{color:#475569;text-align:right}
+.track{margin:12px 26px 0;background:#e2e8f0;height:4px}
+#progress{height:100%;background:#008779}
+</style><header><small>GERMANY &nbsp; / &nbsp; OPTIMAL TRANSPORT</small><span id="step"></span>
+<strong id="route"></strong><span id="cost"></span></header>
+<div class="track"><div id="progress"></div></div><div id="map"></div>"""
+
+DRAW = """async ([spec,step,route,cost,progress]) => {
+  for (const [id,value] of Object.entries({step,route,cost}))
+    document.getElementById(id).textContent=value;
+  document.getElementById("progress").style.width=progress+"%";
+  const {data,layout}=JSON.parse(spec);
+  await Plotly.react("map",data,layout,{staticPlot:true});
+}"""
 
 
-def frames(
-    fig: go.Figure,
-    inst: TransportInstance,
-    sol: TransportSolution,
-    backend: str,
-    runtime: float,
-) -> list[go.Figure]:
-    """One figure per frame: cities only, then routes added largest first."""
-    p = palette(False)
+def frames(inst: TransportInstance, sol: TransportSolution) -> list[Image.Image]:
+    """Reveal each shipment, checking the accumulated cost before rendering."""
     routes = sol.routes()
-    n_routes = len(routes)
-    order = sorted(range(n_routes), key=lambda k: -routes[k][2])  # route traces come first
-    unit = f"{inst.cost_unit}·units"
-
-    def styled(title: str, shown: list[int], newest: int | None) -> go.Figure:
-        f = go.Figure(fig)
-        for k in range(n_routes):
-            tr = f.data[k]
-            tr.visible = k in shown
-            if k == newest:
-                tr.line.color, tr.opacity = p.categorical[3], 0.95  # amber: just added
-                if tr.mode == "lines+markers":
-                    tr.marker.color = tr.line.color
-        f.update_layout(title={"text": title, "x": 0.02, "font": {"size": 17}})
-        return f
-
-    out = [
-        styled(
-            f"{len(inst.sinks)} cities · {len(inst.sources)} depots · "
-            f"LP with {len(inst.sources) * len(inst.sinks)} variables",
-            [],
-            None,
-        )
-    ]
-    cost = 0.0
-    for step, k in enumerate(order, 1):
-        i, j, flow = routes[k]
-        cost += flow * inst.cost[i, j]
-        out.append(
-            styled(
-                f"Route {step}/{n_routes}: {inst.sources[i]} → {inst.sinks[j]}"
-                f"<br><sup>cost so far {cost:,.0f} {unit}</sup>",
-                order[:step],
-                k,
-            )
-        )
-    if not np.isclose(cost, sol.total_cost, rtol=1e-9):
-        raise RuntimeError(f"route costs {cost} do not add up to the optimum {sol.total_cost}")
-    out.append(
-        styled(
-            f"Optimal plan: {sol.total_cost:,.0f} {unit}"
-            f"<br><sup>{backend} · {runtime * 1000:.1f} ms · re-checked feasible</sup>",
-            order,
-            None,
-        )
+    costs = np.cumsum([flow * inst.cost[i, j] for i, j, flow in routes])
+    if not len(routes) or not np.isclose(costs[-1], sol.total_cost, rtol=1e-9):
+        raise RuntimeError("Route costs do not add up to the objective")
+    fig = flow_map(inst, sol)
+    fig.update_layout(
+        width=720,
+        height=700,
+        title_text="",
+        margin=dict(l=12, r=12, t=10, b=48),
+        legend_font_size=15,
     )
-    return out
+    fig.update_annotations(font_size=13)
+    for trace in fig.data[: len(routes)]:
+        trace.visible = False
+    images = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome")
+        page = browser.new_page(viewport={"width": 720, "height": 814})
+        page.set_content(PAGE)
+        page.add_script_tag(content=get_plotlyjs())
+        for step in range(len(routes) + 2):
+            if step > 1:
+                previous = fig.data[step - 2]
+                previous.line.color = LIGHT.flow
+                previous.marker.color = LIGHT.flow
+                previous.opacity = 0.73
+            if step == 0:
+                title = f"{len(inst.sources)} depots · {len(inst.sinks)} customers"
+                label = f"{len(routes)} active routes"
+                cost = "Largest shipments first"
+            elif step <= len(routes):
+                i, j, _ = routes[step - 1]
+                current = fig.data[step - 1]
+                current.visible = True
+                current.line.color = current.marker.color = LIGHT.categorical[3]
+                current.opacity = 1
+                title = f"{inst.sources[i]} → {inst.sinks[j]}"
+                label = f"Route {step} of {len(routes)}"
+                cost = f"Cost so far  {costs[step - 1]:,.0f} {inst.cost_unit}·units"
+            else:
+                title = f"Optimal cost  {sol.total_cost:,.0f} {inst.cost_unit}·units"
+                label = "HiGHS · feasibility verified"
+                cost = f"{sol.flow.sum() / inst.supply.sum():.1%} capacity used"
+            progress = 100 * min(1, step / len(routes))
+            page.evaluate(DRAW, [fig.to_json(), label, title, cost, progress])
+            images.append(Image.open(io.BytesIO(page.screenshot())).convert("RGB"))
+        browser.close()
+    return images
 
 
 def main() -> None:
-    """Solve, render every frame and write the GIF."""
-    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    """Write a reproducible animation using a single shared colour palette."""
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("-o", "--output", type=Path, default=OUT)
-    ap.add_argument("--topojson", help="base URL of Plotly's map files (offline use)")
     args = ap.parse_args()
-    if args.topojson:
-        pio.defaults.topojson = args.topojson
-
     cfg = load_config(CONFIG)
     model = model_from_config(cfg)
-    result = model.solve(cfg.solver)
-    if result.violations:
-        raise RuntimeError(f"solution failed the independent check: {result.violations}")
-    inst, sol = model.data, result.solution
-    if sol is None:
-        raise RuntimeError(f"no solution: {result.summary()['status']}")
-    summary = result.summary()
-
-    base = flow_map(inst, sol)
-    base.update_layout(
-        width=SIZE,
-        height=SIZE,
-        margin={"l": 10, "r": 10, "t": 70, "b": 40},
-        legend={"orientation": "h", "y": 0.0, "x": 0.02},
-    )
-    figs = frames(base, inst, sol, summary["backend"], summary["runtime_s"])
-
-    images = [
-        Image.open(io.BytesIO(f.to_image(format="png", width=SIZE, height=SIZE))).convert("RGB")
-        for f in figs
-    ]
-    # One shared palette keeps colours stable between frames and the file small.
-    # Build it from a frame with the amber highlight and the final frame, so
-    # the highlight colour survives quantisation.
-    sample = Image.new("RGB", (2 * SIZE, SIZE))
-    sample.paste(images[1], (0, 0))
-    sample.paste(images[-1], (SIZE, 0))
-    pal = sample.quantize(colors=128, method=Image.Quantize.MEDIANCUT)
+    result = model.solve(cfg.solver.model_copy(update={"backend": BackendName.HIGHS}))
+    if result.raw.status != SolveStatus.OPTIMAL or not result.ok or result.solution is None:
+        raise RuntimeError(f"Expected a validated optimum, got {result.summary()}")
+    images = frames(model.data, result.solution)
+    sample = Image.new("RGB", (images[0].width * 2, images[0].height))
+    sample.paste(images[1])
+    sample.paste(images[-1], (images[0].width, 0))
+    pal = sample.quantize(colors=192, method=Image.Quantize.MEDIANCUT)
     gif = [im.quantize(palette=pal, dither=Image.Dither.NONE) for im in images]
-    durations = [1200] + [180] * (len(gif) - 2) + [3500]
-    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.parent.mkdir(exist_ok=True, parents=True)
     gif[0].save(
         args.output,
         save_all=True,
         append_images=gif[1:],
-        duration=durations,
+        duration=[1600] + [380] * (len(gif) - 2) + [4200],
         loop=0,
-        optimize=True,
         disposal=1,
+        optimize=True,
     )
-    kb = args.output.stat().st_size / 1024
-    print(f"wrote {args.output.relative_to(ROOT)}: {len(gif)} frames, {kb:,.0f} KB")
+    print(f"Wrote {args.output} · {len(gif)} frames")
 
 
 if __name__ == "__main__":

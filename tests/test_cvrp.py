@@ -117,14 +117,32 @@ def test_from_cities_and_registry() -> None:
 HAS_A32 = (tsplib.fixture_dir("cvrplib") / "A-n32-k5.vrp").exists()
 
 
-@pytest.mark.skipif(not HAS_A32, reason="run `linearmilpopt data cvrplib A-n32-k5` first")
-def test_reference_routes_reproduce_published_cost() -> None:
-    """Checks our reading of the .vrp distances and the .sol node numbering."""
-    problem, cost, routes = tsplib.load_cvrplib("A-n32-k5")
-    data = CVRPInstance.from_tsplib(problem, cost, routes)
-    assert routes is not None and cost is not None
-    assert sum(data.route_cost(r) for r in routes) == pytest.approx(cost)
-    assert all(data.demand[r].sum() <= data.capacity for r in routes)
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("A-n32-k5", 784),
+        ("A-n33-k5", 661),
+        ("A-n33-k6", 742),
+        ("A-n37-k5", 669),
+        ("A-n39-k5", 822),
+        ("A-n44-k6", 937),
+        ("A-n45-k7", 1146),
+    ],
+)
+def test_reference_routes_reproduce_published_cost(name: str, expected: int) -> None:
+    """Every preset must load offline and match its published routes and cost."""
+    path = CONFIG_DIR / ("cvrp_" + name.lower().replace("-", "_") + ".toml")
+    cfg = load_config(path)
+    assert cfg.instance.id == name
+    data = registry.model_from_config(cfg).data
+    assert isinstance(data, CVRPInstance)
+    routes = data.reference_routes
+    assert routes is not None
+    assert len(routes) == data.vehicles
+    assert sorted(v for route in routes for v in route) == list(range(1, data.n))
+    assert data.reference == expected
+    assert sum(data.route_cost(r) for r in routes) == pytest.approx(expected)
+    assert all(data.demand[list(r)].sum() <= data.capacity for r in routes)
 
 
 @pytest.mark.skipif(not HAS_A32, reason="run `linearmilpopt data cvrplib A-n32-k5` first")

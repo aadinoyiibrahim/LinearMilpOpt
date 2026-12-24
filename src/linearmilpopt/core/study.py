@@ -8,13 +8,13 @@ is the classic argument for "strong" over "weak" (aggregated) constraints.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from linearmilpopt.core.config import SolverSettings
 from linearmilpopt.core.model import OptimizationModel, Result
-from linearmilpopt.core.result import RawSolution
+from linearmilpopt.core.result import RawSolution, SolveStatus
 
 
 @dataclass(frozen=True, eq=False)
@@ -29,7 +29,7 @@ class VariantResult:
     @property
     def lp_bound(self) -> float | None:
         """Objective of the LP relaxation."""
-        return self.relaxation.objective
+        return self.relaxation.objective if self.relaxation.status is SolveStatus.OPTIMAL else None
 
     @property
     def root_gap(self) -> float | None:
@@ -61,6 +61,8 @@ def run_variants(
     settings: SolverSettings,
     backend: Any = None,
     variants: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    on_phase: Callable[[str], object] | None = None,
 ) -> list[VariantResult]:
     """Solve the LP relaxation and the MIP for every variant of ``model``.
 
@@ -69,6 +71,7 @@ def run_variants(
         settings: Solver settings applied to every solve.
         backend: Backend instance or name (defaults to ``settings.backend``).
         variants: Option overrides by name; defaults to ``type(model).variants()``.
+        on_phase: Optional notification before each LP or MIP solve.
     """
     from linearmilpopt.core.config import BackendName
     from linearmilpopt.solvers import SolverBackend, create_backend
@@ -81,9 +84,13 @@ def run_variants(
     out: list[VariantResult] = []
     for name, overrides in (variants or type(model).variants()).items():
         variant = model.with_options(**overrides)
+        if on_phase:
+            on_phase("LP relaxation")
         relaxation = solver.solve(
             variant.build().relaxed(), settings, lazy=variant.lazy_constraints()
         )
+        if on_phase:
+            on_phase("Integer model")
         out.append(
             VariantResult(name, dict(overrides), relaxation, variant.solve(settings, solver))
         )

@@ -140,18 +140,26 @@ def flow_map(inst: TransportInstance, sol: TransportSolution, *, dark: bool = Fa
 
 
 def shadow_prices(
-    inst: TransportInstance, sol: TransportSolution, *, dark: bool = False
+    inst: TransportInstance, sol: TransportSolution, *, dark: bool = False, limit: int | None = None
 ) -> go.Figure:
     """Demand duals: marginal cost of serving one more unit at each customer."""
     if sol.demand_duals is None:
         raise ValueError("solution has no duals (MIP or non-optimal LP)")
     p = palette(dark)
     order = np.argsort(sol.demand_duals)
+    if limit is not None:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        order = order[-limit:]
     names = [inst.sinks[k] for k in order]
     values = sol.demand_duals[order]
     fig = go.Figure(
         go.Bar(
             x=values,
+            texttemplate="%{x:,.2f}",
+            textposition="outside",
+            cliponaxis=False,
+            textfont=dict(color=p.ink),
             y=names,
             orientation="h",
             marker={"color": p.categorical[DEPOT], "line": {"width": 0}, "cornerradius": 4},
@@ -162,10 +170,11 @@ def shadow_prices(
     )
     fig.update_layout(
         template=template(dark),
-        title="Shadow price of demand (dual v<sub>j</sub>)",
+        title="Demand shadow prices",
+        margin=dict(r=76),
         xaxis_title=f"Marginal cost of one more unit ({inst.cost_unit})",
         yaxis={"showgrid": False},
-        height=max(320, 18 * len(names) + 120),
+        height=max(320, 24 * len(names) + 120),
         bargap=0.25,
     )
     return fig
@@ -177,27 +186,36 @@ def depot_utilisation(
     """Capacity used per depot; hover shows the value of extra capacity (-u_i)."""
     p = palette(dark)
     util = sol.utilisation(inst.supply)
-    value = -sol.supply_duals if sol.supply_duals is not None else np.full(len(util), np.nan)
     order = np.argsort(util)
+    shipped = sol.flow.sum(axis=1)
+    details = np.column_stack([shipped, inst.supply, inst.supply - shipped])
+    hover = (
+        "<b>%{y} · %{x:.1f}%</b><br>Shipped %{customdata[0]:,.1f} of %{customdata[1]:,.1f}"
+        "<br>Remaining %{customdata[2]:,.1f}"
+    )
+    if sol.supply_duals is not None:
+        details = np.column_stack([details, -sol.supply_duals])
+        hover += "<br>Marginal saving %{customdata[3]:,.2f} " + inst.cost_unit + "/unit"
     fig = go.Figure(
         go.Bar(
             x=util[order] * 100,
             y=[inst.sources[k] for k in order],
             orientation="h",
-            marker={"color": p.categorical[DEPOT], "line": {"width": 0}, "cornerradius": 4},
-            customdata=np.column_stack([inst.supply[order], value[order]]),
-            hovertemplate=(
-                "<b>%{x:.1f}%</b> of %{customdata[0]:,.1f} used<br>%{y}"
-                "<br>extra capacity saves %{customdata[1]:,.2f} "
-                + inst.cost_unit
-                + "/unit<extra></extra>"
-            ),
+            marker=dict(color=p.flow, line_width=0, cornerradius=4),
+            texttemplate="%{x:.1f}%",
+            textposition="outside",
+            textfont=dict(color=p.ink),
+            cliponaxis=False,
+            customdata=details[order],
+            hovertemplate=hover + "<extra></extra>",
         )
     )
+    fig.add_vline(x=100, line_dash="dot", line_color=p.muted, line_width=1)
     fig.update_layout(
         template=template(dark),
         title="Depot utilisation",
-        xaxis={"title": "Capacity used (%)", "range": [0, 105]},
+        xaxis={"ticksuffix": "%", "range": [0, 100]},
+        margin=dict(r=62),
         yaxis={"showgrid": False},
         height=max(280, 26 * len(order) + 120),
         bargap=0.3,
@@ -205,30 +223,55 @@ def depot_utilisation(
     return fig
 
 
+MATRIX_MODES = {
+    "flow": "Shipment quantity",
+    "demand": "Share of customer demand",
+    "capacity": "Share of depot capacity",
+    "cost": "Transport cost",
+}
+
+
 def flow_matrix(
-    inst: TransportInstance, sol: TransportSolution, *, dark: bool = False
+    inst: TransportInstance, sol: TransportSolution, *, dark: bool = False, mode: str = "flow"
 ) -> go.Figure:
-    """Heatmap of the transport plan; empty cells are unused routes."""
-    z = np.where(sol.flow > 1e-9, sol.flow, np.nan)
+    """Group customers by primary depot and rank by volume within each group."""
+    if mode not in MATRIX_MODES:
+        raise ValueError(f"Unknown matrix mode {mode}")
+    order = np.lexsort((-sol.flow.max(axis=0), sol.flow.argmax(axis=0)))
+    z = sol.flow.copy()
+    unit = "units"
+    percentage = mode in ("demand", "capacity")
+    if percentage:
+        base = inst.demand[None, :] if mode == "demand" else inst.supply[:, None]
+        z = np.divide(
+            100 * sol.flow, base, out=np.full_like(sol.flow, np.nan, dtype=float), where=base > 0
+        )
+        unit = "%"
+    elif mode == "cost":
+        z = sol.flow * inst.cost
+        unit = inst.cost_unit + "·units"
+    z = np.where(sol.flow > TOL, z, np.nan)
     fig = go.Figure(
         go.Heatmap(
-            z=z,
-            x=list(inst.sinks),
+            z=z[:, order],
+            x=[inst.sinks[i] for i in order],
             y=list(inst.sources),
             colorscale=sequential_scale(dark),
             hoverongaps=False,
-            colorbar={"title": {"text": "flow"}, "thickness": 12, "outlinewidth": 0},
-            hovertemplate="<b>%{z:,.1f}</b><br>%{y} → %{x}<extra></extra>",
+            zmin=0 if percentage else None,
+            zmax=100 if percentage else None,
+            colorbar=dict(title=dict(text=unit), thickness=12, outlinewidth=0),
+            hovertemplate="<b>%{y} → %{x}</b><br>%{z:,.2f} " + unit + "<extra></extra>",
             xgap=2,
             ygap=2,
         )
     )
     fig.update_layout(
         template=template(dark),
-        title="Transport plan x<sub>ij</sub>",
-        xaxis={"showgrid": False, "tickangle": -45},
-        yaxis={"showgrid": False, "autorange": "reversed"},
-        height=max(320, 22 * len(inst.sources) + 200),
+        title=MATRIX_MODES[mode],
+        xaxis=dict(showgrid=False, tickangle=-45, type="category"),
+        yaxis=dict(showgrid=False, autorange="reversed", type="category"),
+        height=max(340, 24 * len(inst.sources) + 200),
     )
     return fig
 

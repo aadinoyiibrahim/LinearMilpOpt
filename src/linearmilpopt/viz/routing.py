@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import partial
 from typing import Any
 
 import numpy as np
@@ -169,6 +170,9 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
         updatemenus=[
             {
                 "type": "buttons",
+                "bgcolor": p.surface,
+                "bordercolor": p.axis,
+                "font": {"color": p.ink},
                 "showactive": False,
                 "x": 0,
                 "y": -0.06,
@@ -188,6 +192,10 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
         sliders=[
             {
                 "active": 0,
+                "bgcolor": p.axis,
+                "bordercolor": p.axis,
+                "tickcolor": p.muted,
+                "font": {"color": p.ink},
                 "x": 0.12,
                 "len": 0.88,
                 "y": -0.04,
@@ -209,57 +217,52 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
     return _frame(fig, inst, dark, height=660)
 
 
+# Pixel offsets keep the warehouse legible at every zoom level.
+_DEPOT_PIN = "M 0,0 C -3,4 -12,12 -12,19 C -12,35 12,35 12,19 C 12,12 3,4 0,0 Z"
+_WAREHOUSE = (
+    "M -7,15 L -7,21 L 0,24 L 7,21 L 7,15 L 5,15 L 5,20 L -5,20 L -5,15 Z "
+    "M -4,17 L 4,17 L 4,18 L -4,18 Z M -4,15 L 4,15 L 4,16 L -4,16 Z"
+)
+
+
 def route_map(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> go.Figure:
-    """Vehicle routes from the depot; each route is labelled with its load."""
+    """Vehicle routes with colours and identifiers shared by the load chart."""
     p = palette(dark)
     pts, geo = _network_coords(inst)
     trace = _trace(geo)
     fig = go.Figure()
-    german = inst.region == "DE"
+    stop_labels = [""] * inst.n
     for k, (route, load, cost) in enumerate(zip(sol.routes, sol.loads, sol.costs, strict=True)):
         path = np.array([0, *route, 0])
+        color = p.categorical[k % len(p.categorical)]
+        for stop, v in enumerate(route, 1):
+            stop_labels[v] = (
+                f"<b>{inst.names[v]}</b><br>R{k + 1} · stop {stop}<br>Demand {inst.demand[v]:g}"
+            )
         fig.add_trace(
             trace(
                 **_xy(pts[path], geo),
                 mode="lines",
-                line={
-                    "width": 2,
-                    "color": p.categorical[k % len(p.categorical)] if german else p.ink_secondary,
-                },
-                opacity=0.8,
-                name=f"R{k + 1} · {load:g}/{inst.capacity:g}" if german else f"route {k + 1}",
-                text=f"<b>route {k + 1}</b><br>load {load:g} / {inst.capacity:g}<br>cost {cost:,.0f}",
+                line={"width": 2.5, "color": color},
+                opacity=0.9,
+                name=f"R{k + 1}",
+                text=f"<b>R{k + 1}</b><br>Load {load:g} / {inst.capacity:g}<br>Cost {cost:,.0f}",
                 hoverinfo="text",
-                showlegend=german,
-            )
-        )
-        if german:
-            continue
-        mid = pts[list(route)].mean(axis=0)  # inside the route's petal, away from markers
-        fig.add_trace(
-            trace(
-                **_xy(mid[None, :], geo),
-                mode="text",
-                text=[f"R{k + 1} · {load:g}/{inst.capacity:g}"],
-                textposition="middle center",
-                textfont={"color": p.ink_secondary, "size": 11},
-                hoverinfo="skip",
-                showlegend=False,
+                showlegend=True,
             )
         )
     fig.add_trace(
         trace(
             **_xy(pts[1:], geo),
             mode="markers",
-            name="customer (size = demand)",
+            name="Customer",
             marker={
-                "size": 6
-                + (8 if german else 14)
-                * np.sqrt(inst.demand[1:] / max(inst.demand[1:].max(), 1e-12)),
-                "color": p.customer if inst.region == "DE" else p.categorical[NODE],
-                "line": {"width": 2, "color": p.surface},
+                "size": 6 + 8 * np.sqrt(inst.demand[1:] / max(inst.demand[1:].max(), 1e-12)),
+                "color": p.customer,
+                "opacity": 1,
+                "line": {"width": 1.4, "color": p.surface},
             },
-            text=[f"<b>{inst.names[v]}</b><br>demand {inst.demand[v]:g}" for v in range(1, inst.n)],
+            text=stop_labels[1:],
             hoverinfo="text",
         )
     )
@@ -267,24 +270,49 @@ def route_map(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> g
         trace(
             **_xy(pts[:1], geo),
             mode="markers",
-            name="depot",
+            name="Depot",
+            legendgroup="depot",
             marker={
-                "size": 18,
-                "symbol": "square",
-                "color": p.depot if inst.region == "DE" else p.categorical[DEPOT],
+                "size": 18 if geo else 10,
+                "symbol": "triangle-down",
+                "color": p.depot,
                 "line": {"width": 2, "color": p.surface},
             },
-            text=[f"<b>{inst.names[0]}</b> (depot)"],
+            text=[
+                "<b>Depot</b>"
+                if inst.names[0].lower() == "depot"
+                else f"<b>{inst.names[0]}</b> (depot)"
+            ],
             hoverinfo="text",
         )
     )
-    title = f"{len(sol.routes)} routes · total cost {sol.total_cost:,.0f} {inst.unit}"
-    if inst.reference is not None:
-        title += f" (published optimum {inst.reference:,.0f})"
+    _frame(fig, inst, dark)
+    # All dashboard instances use Cartesian axes, including projected German
+    # cities. Standalone Scattergeo plots only support native markers.
+    if not geo:
+        add_icon = partial(
+            fig.add_shape,
+            type="path",
+            name="Depot",
+            legendgroup="depot",
+            xsizemode="pixel",
+            ysizemode="pixel",
+            xanchor=float(pts[0, 0]),
+            yanchor=float(pts[0, 1]),
+        )
+        add_icon(path=_DEPOT_PIN, fillcolor=p.depot, line=dict(color=p.surface, width=1))
+        add_icon(path=_WAREHOUSE, fillcolor=p.surface, line_width=0)
+    unit = "" if inst.unit == "distance" else f" {inst.unit}"
     fig.update_layout(
-        template=template(dark), title=title, legend={"orientation": "h", "y": -0.02, "x": 0}
+        template=template(dark),
+        title=f"{len(sol.routes)} routes · total distance {sol.total_cost:,.0f}{unit}",
+        legend=dict(
+            orientation="h", y=-0.03, x=0.5, xanchor="center", font_size=11, itemsizing="constant"
+        ),
+        margin=dict(l=8, r=8, t=50, b=60),
+        meta={"panel": "routes"},
     )
-    return _frame(fig, inst, dark)
+    return fig
 
 
 def route_loads(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> go.Figure:
@@ -296,25 +324,34 @@ def route_loads(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) ->
             x=list(sol.loads),
             y=names,
             orientation="h",
-            marker={"color": p.categorical[0], "line": {"width": 0}, "cornerradius": 4},
+            marker=dict(
+                color=[p.categorical[k % len(p.categorical)] for k in range(len(names))],
+                line_width=0,
+                cornerradius=4,
+            ),
+            text=[f"{load:g}" for load in sol.loads],
+            texttemplate="%{text}",
+            textposition="outside",
+            cliponaxis=False,
+            textfont=dict(color=p.ink, size=13),
             customdata=np.column_stack([[len(r) for r in sol.routes], sol.costs]),
-            hovertemplate="<b>%{x:g}</b> loaded<br>%{customdata[0]} stops · cost %{customdata[1]:,.0f}"
+            hovertemplate="<b>%{text}</b> loaded<br>%{customdata[0]} stops · cost %{customdata[1]:,.0f}"
             "<br>%{y}<extra></extra>",
         )
     )
     fig.add_vline(
         x=inst.capacity,
         line={"dash": "dot", "width": 1.5, "color": p.muted},
-        annotation_text=f"capacity {inst.capacity:g}",
-        annotation_font={"color": p.ink_secondary, "size": 12},
     )
     fig.update_layout(
         template=template(dark),
-        title=f"Vehicle loads · fleet {len(sol.routes)} of {inst.vehicles}",
-        xaxis={"title": "load", "range": [0, inst.capacity * 1.12]},
+        title="Vehicle loads",
+        meta={"panel": "loads"},
+        margin=dict(t=50, b=54, l=30, r=48),
+        xaxis={"title": f"Capacity per vehicle · {inst.capacity:g}", "range": [0, inst.capacity]},
         yaxis={"showgrid": False, "autorange": "reversed"},
-        height=max(240, 32 * len(names) + 120),
-        bargap=0.3,
+        height=max(280, 42 * len(names) + 108),
+        bargap=0.36,
     )
     return fig
 

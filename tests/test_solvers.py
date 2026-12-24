@@ -195,3 +195,30 @@ def test_relaxation_drops_integrality_only() -> None:
     assert lp.num_vars == lm.num_vars
     assert (lp.ub == lm.ub).all()
     assert lp.name == "knapsack_lp"
+
+
+def test_highs_root_cut_loop_stops_at_deadline() -> None:
+    pytest.importorskip("highspy")
+    from linearmilpopt.solvers.highs import HighsBackend
+
+    def unexpected(x: np.ndarray) -> list[Cut]:
+        pytest.fail("No LP should be separated after the deadline")
+
+    assert HighsBackend()._root_cut_loop(knapsack(), -1.0, unexpected) == []
+
+
+def test_highs_checks_time_limited_incumbent(monkeypatch: pytest.MonkeyPatch) -> None:
+    highspy = pytest.importorskip("highspy")
+    from linearmilpopt.solvers.highs import HighsBackend
+
+    # Simulate a time limit with a primal candidate, before the next row is added.
+    monkeypatch.setattr(
+        highspy.Highs, "getModelStatus", lambda self: highspy.HighsModelStatus.kTimeLimit
+    )
+    cut = Cut(np.array([0, 1]), np.ones(2), Sense.LE, 1.0)
+    raw = HighsBackend().solve(
+        knapsack(), FAST, lazy=lambda x: [cut] if cut.violation(x) > 0 else []
+    )
+    assert raw.status == SolveStatus.TIME_LIMIT
+    assert raw.x is None
+    assert raw.objective is None

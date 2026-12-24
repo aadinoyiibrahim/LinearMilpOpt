@@ -1,0 +1,19 @@
+# CVRPLIB · Augerat set A · 38 customers · 5 vehicles · optimum 822
+[problem]
+kind = "cvrp"
+name = "A-n39-k5"
+
+[instance]
+source = "cvrplib"
+id = "A-n39-k5"
+
+[solver]
+backend = "auto"
+time_limit = 300.0
+mip_gap = 0.0
+
+[model]
+formulation = "two_index"
+fleet = "at_most"
+warm_start = "savings"
+root_cuts = true

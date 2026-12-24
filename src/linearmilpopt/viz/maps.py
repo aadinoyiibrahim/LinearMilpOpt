@@ -56,6 +56,7 @@ def germany(fig: go.Figure, dark: bool) -> None:
         ("states", "rgba(0,0,0,0)", p.axis, 0.65),
     ):
         fig.add_shape(
+            name=layer,
             type="path",
             path=_paths()[layer],
             layer="below",
@@ -86,6 +87,7 @@ def city_labels(
                 continue
             boxes.append((left, bottom, right, top))
             fig.add_annotation(
+                name="city",
                 x=x / 62,
                 y=y / 62,
                 xshift=cx - x,
@@ -103,3 +105,9 @@ def city_labels(
             break
         if placed == 12:
             break
+
+
+def set_layers(fig: go.Figure, *, labels: bool, states: bool) -> None:
+    """Toggle the optional overlays without touching non-map annotations."""
+    fig.update_annotations(selector=dict(name="city"), visible=labels)
+    fig.update_shapes(selector=dict(name="states"), visible=states)

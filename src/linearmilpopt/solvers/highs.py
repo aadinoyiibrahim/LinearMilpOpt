@@ -114,8 +114,10 @@ class HighsBackend(SolverBackend):
         for name, value in settings.highs.items():
             if h.setOptionValue(name, value) != highspy.HighsStatus.kOk:
                 raise ValueError(f"invalid HiGHS option {name} = {value!r}")
+        t0 = time.perf_counter()
+        deadline = t0 + settings.time_limit
         root_cuts = (
-            self._root_cut_loop(model, settings, user_cuts) if user_cuts and model.is_mip else []
+            self._root_cut_loop(model, deadline, user_cuts) if user_cuts and model.is_mip else []
         )
         h.passModel(to_highs_lp(model.with_cuts(root_cuts, name="root_cuts")))
         if settings.export is not None:
@@ -145,7 +147,6 @@ class HighsBackend(SolverBackend):
             h.cbMipImprovingSolution.subscribe(on_event)
             h.cbMipInterrupt.subscribe(on_event)
 
-        t0 = time.perf_counter()
         rounds = cuts_added = 0
         lazy_violated = False
         while True:
@@ -153,12 +154,13 @@ class HighsBackend(SolverBackend):
             remaining = settings.time_limit - clock["offset"]
             h.setOptionValue("time_limit", max(remaining, 1e-3))
             h.run()
-            if lazy is None or h.getModelStatus() != _MS.kOptimal:
+            if lazy is None or h.getInfo().primal_solution_status != _FEASIBLE:
                 break
+            # A time-limited incumbent must also satisfy the omitted rows.
             x = np.asarray(h.getSolution().col_value, dtype=np.float64)
             cuts = list(lazy(x))
             lazy_violated = bool(cuts)
-            if not cuts:
+            if not cuts or h.getModelStatus() != _MS.kOptimal:
                 break
             rounds += 1
             for cut in cuts:
@@ -184,7 +186,7 @@ class HighsBackend(SolverBackend):
         h.writeModel(path)
 
     def _root_cut_loop(
-        self, model: LinearModel, settings: SolverSettings, separator: LazyOracle
+        self, model: LinearModel, deadline: float, separator: LazyOracle
     ) -> list[Cut]:
         """Cutting planes from the LP relaxation: solve, separate, repeat.
 
@@ -196,6 +198,10 @@ class HighsBackend(SolverBackend):
         lp.passModel(to_highs_lp(model.relaxed()))
         cuts: list[Cut] = []
         for _ in range(self.MAX_ROOT_ROUNDS):
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                break
+            lp.setOptionValue("time_limit", remaining)
             lp.run()
             if lp.getModelStatus() != _MS.kOptimal:
                 break

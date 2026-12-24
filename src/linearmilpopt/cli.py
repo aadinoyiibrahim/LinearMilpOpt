@@ -190,6 +190,7 @@ def solve(
             _figures(model, result, dark),
             kpis=report.run_kpis(summary),
             subtitle=report.model_subtitle(summary),
+            dark=dark,
         )
         console.print(f"report   -> {html}")
     if not result.ok:

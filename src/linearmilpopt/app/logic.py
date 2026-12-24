@@ -70,6 +70,8 @@ def instance_choices(kind: ProblemKind) -> dict[str, list[str]]:
     out = {}
     for source in registry.SOURCES[kind]:
         ids = registry.available_ids(source)
+        if source == "synthetic" and kind == ProblemKind.JOB_SHOP:
+            ids = ["taillard"]
         if ids:
             out[source] = ids
     return out
@@ -246,27 +248,40 @@ def solve(cfg: RunConfig, backend: str | None = None) -> Outcome:
     return Outcome(model=built.model, result=result)
 
 
+def comparison_config(cfg: RunConfig, seconds: float) -> RunConfig:
+    """Apply a comparison-only time limit, including native solver overrides."""
+    settings = cfg.solver.model_copy(
+        update={
+            "time_limit": seconds,
+            "gurobi": {k: v for k, v in cfg.solver.gurobi.items() if k.lower() != "timelimit"},
+            "highs": {k: v for k, v in cfg.solver.highs.items() if k.lower() != "time_limit"},
+        }
+    )
+    return cfg.model_copy(update={"solver": settings})
+
+
+def backend_row(cfg: RunConfig, name: str) -> dict[str, Any]:
+    """Solve one comparison entry independently so earlier results remain visible."""
+    out = solve(cfg, name)
+    if out.result is None:
+        return {"backend": name, "status": "error", "message": out.error}
+    s = out.result.summary()
+    return {
+        "backend": s["backend"],
+        "status": s["status"],
+        "objective": s["objective"],
+        "bound": s["bound"],
+        "gap": s["gap"],
+        "runtime_s": s["runtime_s"],
+        "nodes": s["nodes"],
+        "valid": out.result.ok,
+        **({"cut rounds": s["lazy_rounds"]} if "lazy_rounds" in s else {}),
+    }
+
+
 def compare_backends(cfg: RunConfig) -> list[dict[str, Any]]:
     """Solve with every installed backend; one row per backend."""
-    rows: list[dict[str, Any]] = []
-    for name in available_backends():
-        out = solve(cfg, name.value)
-        if out.result is None:
-            rows.append({"backend": name.value, "status": "error", "message": out.error})
-            continue
-        s = out.result.summary()
-        rows.append(
-            {
-                "backend": s["backend"],
-                "status": s["status"],
-                "objective": s["objective"],
-                "bound": s["bound"],
-                "runtime_s": s["runtime_s"],
-                "nodes": s["nodes"],
-                "valid": out.result.ok,
-            }
-        )
-    return rows
+    return [backend_row(cfg, name.value) for name in available_backends()]
 
 
 def licence_warning(model: OptimizationModel[Any, Any, Any], backend: str) -> str | None:

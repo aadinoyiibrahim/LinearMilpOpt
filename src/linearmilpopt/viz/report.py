@@ -9,7 +9,8 @@ from typing import Any
 
 import plotly.graph_objects as go
 
-from linearmilpopt.viz.theme import FONT, LIGHT
+from linearmilpopt.viz.export import REPORT_ACTIONS, chart_config
+from linearmilpopt.viz.theme import FONT, palette
 
 
 def fmt(value: Any) -> str:
@@ -51,23 +52,33 @@ def write_report(
     *,
     kpis: Mapping[str, Any],
     subtitle: str = "",
+    dark: bool = False,
 ) -> Path:
-    """Render KPI tiles and ``figures`` into one HTML file (Plotly loaded from CDN)."""
-    p = LIGHT
+    """Embed Plotly once for portable reports with figure downloads and print styles."""
+    p = palette(dark)
     tiles = "".join(
         f'<div class="kpi"><div class="v">{html.escape(fmt(value))}</div>'
         f'<div class="l">{html.escape(label)}</div></div>'
         for label, value in kpis.items()
     )
     sections = [
-        fig.to_html(full_html=False, include_plotlyjs="cdn" if i == 0 else False, auto_play=False)
+        fig.to_html(
+            full_html=False, include_plotlyjs=i == 0, auto_play=False, config=chart_config(fig)
+        )
         for i, fig in enumerate(figures)
     ]
-    body = "".join(f"<section>{s}</section>" for s in sections)
+    actions = (
+        '<div class="actions"><output></output><button data-format="svg">SVG</button>'
+        '<button data-format="png">PNG · 3×</button></div>'
+    )
+    panels = [f"<section>{s}{actions}</section>" for s in sections]
+    if [fig.layout.meta for fig in figures[:2]] == [{"panel": "routes"}, {"panel": "loads"}]:
+        panels[:2] = ['<div class="fleet">' + "".join(panels[:2]) + "</div>"]
+    body = "".join(panels)
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title><style>
-body{{margin:0;background:{p.page};color:{p.ink};font-family:{FONT}}}
+body{{margin:0;background:{p.surface};color:{p.ink};font-family:{FONT}}}
 main{{max-width:1100px;margin:0 auto;padding:24px 16px}}
 h1{{font-size:22px;margin:0 0 4px}}
 .sub{{color:{p.ink_secondary};font-size:13px;margin-bottom:16px}}
@@ -79,9 +90,27 @@ h1{{font-size:22px;margin:0 0 4px}}
 .kpi .l{{color:{p.ink_secondary};font-size:12px;margin-top:2px}}
 section{{background:{p.surface};border:1px solid {p.border};border-radius:8px;
   margin-bottom:16px;padding:8px}}
+@media screen and (min-width:800px){{
+  .fleet{{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:16px;align-items:start}}
+}}
+.actions{{display:flex;justify-content:flex-end;align-items:center;gap:8px}}
+button{{background:{p.page};color:{p.ink};border:1px solid {p.axis};border-radius:6px;
+  padding:7px 12px;cursor:pointer;font:inherit;font-size:13px}}
+button:hover{{border-color:{p.flow}}}
+.print{{float:right}}
+@media print{{
+  @page{{size:A4 portrait;margin:10mm}}
+  *{{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+  main{{padding:0}}
+  .kpis{{grid-template-columns:repeat(3,1fr)}}
+  section{{break-inside:avoid;border:0;padding:0;overflow:hidden}}
+  .actions,.print,.modebar{{display:none!important}}
+  section > div:first-child{{zoom:0.64;width:1080px}}
+}}
 </style></head><body><main>
+<button class="print" onclick="window.print()">Print / Save PDF</button>
 <h1>{html.escape(title)}</h1><div class="sub">{html.escape(subtitle)}</div>
-<div class="kpis">{tiles}</div>{body}</main></body></html>"""
+<div class="kpis">{tiles}</div>{body}</main>{REPORT_ACTIONS}</body></html>"""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page, encoding="utf-8")
     return path

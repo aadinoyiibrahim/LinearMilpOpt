@@ -1,0 +1,21 @@
+# CVRPLIB · Augerat set A · 43 customers · 6 vehicles · optimum 937
+[problem]
+kind = "cvrp"
+name = "A-n44-k6"
+
+[instance]
+source = "cvrplib"
+id = "A-n44-k6"
+
+[solver]
+backend = "auto"
+time_limit = 300.0
+mip_gap = 0.0
+# Prioritise finding feasible routes for this tight six-vehicle fleet.
+gurobi = { MIPFocus = 1 }
+
+[model]
+formulation = "mtz"
+fleet = "at_most"
+warm_start = "savings"
+root_cuts = true

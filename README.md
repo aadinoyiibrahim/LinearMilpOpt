@@ -12,10 +12,14 @@
 so everything also runs without a commercial licence. Models are solved on real benchmark data, checked independently of the solver, and explored through interactive Plotly reports and a Streamlit dashboard.
 
 <p align="center">
-  <img src="docs/assets/transport_flows.gif" width="540"
-       alt="Optimal transport plan between 40 German cities: shipments drawn largest first, with the running cost">
+  <img src="docs/assets/transport_flows.gif" width="610"
+       alt="The 39 shipments connecting eight depots to 32 German cities, shown largest first with running cost">
 </p>
 
+
+The animation reveals a solved plan in descending order of shipment volume.
+Amber marks the newest connection. The 39 active routes use 90.9% of depot
+capacity. The final frame reports the independently checked optimum.
 
 **▶ Live app: [linearmilpopt.streamlit.app](https://linearmilpopt.streamlit.app)**
 
@@ -24,7 +28,7 @@ so everything also runs without a commercial licence. Models are solved on real 
 | Transport / optimal transport | LP | German cities (GeoNames), synthetic |
 | Capacitated facility location | MILP | OR-Library cap41–cap134, German cities, synthetic |
 | Travelling salesman | MILP + lazy cuts | TSPLIB (berlin52, …), German cities, synthetic |
-| Vehicle routing (CVRP) | MILP + lazy cuts | CVRPLIB A-n32-k5, German cities, synthetic |
+| Vehicle routing (CVRP) | MILP + lazy cuts | Seven CVRPLIB set A instances, German cities, synthetic |
 | Job-shop scheduling | MILP | JSPLIB (ft06, la01–la40, …), synthetic |
 
 <!--
@@ -118,6 +122,18 @@ data, `3` model too large for the installed Gurobi licence.
 If a model is infeasible and Gurobi is available, `solve` prints an
 **irreducible infeasible subsystem** (IIS): the smallest set of constraints that
 conflict.
+
+### Dashboard and publication exports
+
+Run `uv run linearmilpopt app` and select **Dark mode** to switch the entire
+dashboard and its reports. Use **Figure downloads** to choose SVG or 3× PNG
+for the chart camera. HTML reports also include per-figure downloads and
+**Print / Save PDF**. See the [dashboard guide](docs/dashboard.md) for map
+layers, shipment analysis and CSV export.
+
+```bash
+uv run linearmilpopt solve configs/transport_de_cities.toml --dark --html out/germany-dark.html
+```
 
 ## 3. Real data: German cities
 
@@ -276,13 +292,31 @@ tour's length with the published optimum.
 
 ### Capacitated vehicle routing
 
+Seven [Augerat set A benchmarks](https://galgos.inf.puc-rio.br/cvrplib/en/instances)
+ship with their reference routes. Select an instance under **Vehicle routing (MILP) → CVRPLIB**
+or use its TOML file directly. All have a vehicle capacity of 100 units.
+
+| Instance | Customers | Vehicles | Published optimum |
+|---|---:|---:|---:|
+| `A-n32-k5` | 31 | 5 | 784 |
+| `A-n33-k5` | 32 | 5 | 661 |
+| `A-n33-k6` | 32 | 6 | 742 |
+| `A-n37-k5` | 36 | 5 | 669 |
+| `A-n39-k5` | 38 | 5 | 822 |
+| `A-n44-k6` | 43 | 6 | 937 |
+| `A-n45-k7` | 44 | 7 | 1,146 |
+
+A-n44-k6 uses MTZ and Gurobi's feasibility focus to help find a first
+six-vehicle plan. The other bundled benchmarks use the two-index formulation.
+The published values are references. A time-limited run may finish with a gap.
+
 | `formulation` | model |
 |---|---|
 | `"two_index"` (default) | integer edge variables (`x₀ⱼ = 2` = out-and-back), degree 2, **lazy rounded capacity cuts** `x(δ(S)) ≥ 2⌈d(S)/Q⌉` |
 | `"mtz"` | directed arcs + load variables `uᵢ − uⱼ + Q·xᵢⱼ ≤ Q − dⱼ` |
 
 ```bash
-uv run linearmilpopt data cvrplib A-n32-k5        # .vrp + .sol (optimal routes, cost 784)
+uv run linearmilpopt solve configs/cvrp_a_n33_k6.toml --html out/a33.html
 uv run linearmilpopt solve configs/cvrp_a_n32_k5.toml --html out/a32.html
 uv run linearmilpopt solve configs/cvrp_de_cities.toml --html out/deliveries.html   # depot Kassel
 uv run linearmilpopt variants configs/cvrp_synthetic.toml
@@ -384,46 +418,34 @@ result.solution.makespan, result.solution.critical  # 55.0, (op ids on the criti
 ```
 
 
+-->
+
 ## 7. Interactive dashboard
 
-**Live:** [linearmilpopt.streamlit.app](https://linearmilpopt.streamlit.app/) (private while the repository is private: viewers need an invite).
-
 ```bash
-uv sync --all-extras          # or: uv sync --extra app --extra highs
-uv run linearmilpopt app             # opens http://localhost:8501
-uv run linearmilpopt app --port 8600 --headless
+uv run --extra app --extra highs linearmilpopt app
 ```
 
-The **sidebar** has:
+Choose **Transport (LP)** and set **Data source** to **German cities (GeoNames)**. Press **Solve**
+in the sidebar to reproduce the animation’s final plan using the packaged cities.
 
-- the problem;
-- a **preset**, i.e. any file in `configs/`;
-- the instance: benchmark snapshots in the package, German cities, or synthetic
-  with editable size and seed;
-- model options and solver settings.
-
-The widgets are generated from the same pydantic options the TOML configs use,
-so the CLI and the dashboard can't drift apart.
-
-| Tab | What it does |
+| Where | What to try |
 |---|---|
-| **Solution** | Solve, KPIs, published optimum and deviation, a validation badge (re-checked against the raw data), every figure from the HTML report, and downloads (HTML report, JSON summary) |
-| **Compare backends** | Same model on Gurobi and HiGHS, side by side, with an agreement check |
-| **Formulations** | The `variants` study, live: LP bound, root gap, runtime, nodes, plus the charts |
-| **Model & export** | Variable/constraint blocks, the model as an `.lp` file, and the current settings as a **TOML config** that `linearmilpopt solve` reproduces exactly |
+| Sidebar → Dark mode | Switch the dashboard, charts and downloaded report together. |
+| Sidebar → Map layers | After solving a German cities instance, toggle city labels and state boundaries. |
+| Overview → Highlight depot | Choose Munich to isolate the depot with spare capacity. |
+| Overview → Analysis → Allocations | Compare quantities, demand shares, capacity shares and costs. |
+| Overview → Analysis → Routes | Inspect active routes and download CSV. |
+| Overview → Analysis → Marginal costs | Compare the ten largest demand shadow prices or display all. |
+| Sidebar → Figure downloads | Set PNG or SVG for each chart’s camera button. |
+| Below the charts → HTML report | Open the file to save individual figures or print to PDF. |
+| Model & export | Inspect constraints and download LP and TOML files. |
 
-Model sizes are shown before solving. A warning appears when a model would
-exceed the restricted Gurobi licence (~2,000 variables or constraints); switch
-the backend to HiGHS in *Solver*. Results stay visible while you change
-settings, marked as stale until you solve again. Presets are read from
-`./configs`, or from `$LINEARMILPOPT_CONFIG_DIR` if set.
+For a tour, choose **Travelling salesman (MILP) → German cities (GeoNames)**. A replay appears when the solver records
+intermediate subtours. The [dashboard guide](docs/dashboard.md) covers the
+map symbols, controls and exports.
 
-The page logic is in `linearmilpopt/app/logic.py` and is unit-tested. The page
-itself is tested headlessly with Streamlit's `AppTest`, which solves every
-problem type, compares backends and runs a formulation study (`tests/test_app.py`).
-
-
-
+<!--
 ### Deploy on Streamlit Community Cloud
 
 Community Cloud does not use Docker. When the repository has several dependency
@@ -611,6 +633,22 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy
 uv run pre-commit install                      # run the checks on every commit
 uv run mkdocs serve                            # docs at http://127.0.0.1:8000
 ```
+
+### Rebuild the animation and check the dashboard
+
+With Google Chrome installed, run the following from the project root.
+Playwright is only needed for these developer tools.
+
+```bash
+uv run --extra app --extra highs --with playwright python scripts/make_readme_gif.py
+uv run --extra app --extra highs --with playwright python scripts/check_visuals.py
+```
+
+The visual check compares both transport map themes with reference images in
+`tests/visual/` and checks the live dashboard at 390, 768 and 1440 pixels.
+Inspect captures in `out/visuals/`. For an intentional redesign, review the
+captures before running the second command with `--update` and committing
+the revised references.
 
 The suite checks each solver's answer independently: feasibility is recomputed
 from the raw data, strong duality and dual signs are verified, and property-based
