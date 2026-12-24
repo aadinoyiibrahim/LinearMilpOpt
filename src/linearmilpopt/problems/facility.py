@@ -77,6 +77,7 @@ class FacilityInstance:
     customer_xy: FloatArray | None = None
     geographic: bool = False
     reference: float | None = None
+    region: str | None = None
 
     def __post_init__(self) -> None:
         m, n = len(self.facilities), len(self.customers)
@@ -148,6 +149,7 @@ class FacilityInstance:
         cls,
         cities: Sequence[City],
         *,
+        region: str | None = None,
         n_candidates: int,
         capacity_ratio: float = 2.5,
         fixed_cost: float = 50_000.0,
@@ -180,6 +182,7 @@ class FacilityInstance:
             site_xy,
             cust_xy,
             geographic=True,
+            region=region,
         )
 
 

@@ -203,3 +203,58 @@ def test_gantt_figures_mark_the_critical_path() -> None:
     assert outlined == len(sol.critical)
     swatches = [t for t in figs[0].data if t.base is None and t.name.startswith("job")]
     assert all(t.marker.line.width == 0 for t in swatches)  # legend has no outline leak
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_german_transport_layers_and_focus(dark: bool) -> None:
+    from linearmilpopt.core.config import load_config
+    from linearmilpopt.problems.registry import model_from_config
+
+    config = Path(__file__).parents[1] / "configs/transport_de_cities.toml"
+    model = model_from_config(load_config(config))
+    sol = model.solve().solution
+    assert sol is not None
+    inst = model.data
+    fig = tviz.flow_map(inst, sol, dark=dark)
+    assert len(fig.layout.shapes) == 2
+    assert fig.layout.yaxis.scaleanchor == "x"
+    assert 0 < len(fig.layout.annotations) <= 12
+    assert all(t.type == "scatter" for t in fig.data)
+    assert any(t.mode == "lines+markers" for t in fig.data)
+    original = fig.to_json()
+    view = tviz.overview_map(fig, inst, sol, "Munich", dark=dark)
+    for k, (i, _, _) in enumerate(sol.routes()):
+        assert view.data[k].opacity == (1 if inst.sources[i] == "Munich" else 0.12)
+    assert original == fig.to_json()
+
+
+@pytest.mark.parametrize("preset", ["tsp", "facility", "cvrp"])
+def test_german_network_maps(preset: str) -> None:
+    from linearmilpopt.core.config import load_config
+    from linearmilpopt.problems.registry import model_from_config
+    from linearmilpopt.viz import routing
+
+    path = Path(__file__).parents[1] / f"configs/{preset}_de_cities.toml"
+    cfg = load_config(path)
+    params = dict(cfg.instance.params, n_cities=8)
+    if preset == "facility":
+        params["n_candidates"] = 4
+    model = model_from_config(
+        cfg.model_copy(update={"instance": cfg.instance.model_copy(update={"params": params})})
+    )
+    sol = model.solve().solution
+    assert sol is not None
+    if preset == "tsp":
+        replay = routing.subtour_history(model.data, sol)
+        assert all(frame.data[0].type == "scatter" for frame in replay.frames)
+        figures = [routing.tour_map(model.data, sol), replay]
+    elif preset == "facility":
+        figures = [fviz.facility_map(model.data, sol, dark=True)]
+    else:
+        figures = [routing.route_map(model.data, sol)]
+    for fig in figures:
+        assert len(fig.layout.shapes) == 2
+        assert fig.layout.height >= 780
+        assert fig.layout.plot_bgcolor == fig.layout.paper_bgcolor
+        assert fig.layout.annotations
+        assert all(trace.type == "scatter" for trace in fig.data)

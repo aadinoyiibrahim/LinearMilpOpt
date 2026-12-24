@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 from linearmilpopt.core.ir import FloatArray
 from linearmilpopt.problems.cvrp import CVRPInstance, CVRPSolution
 from linearmilpopt.problems.tsp import TSPInstance, TSPSolution
+from linearmilpopt.viz import maps
 from linearmilpopt.viz.mip import mip_progress
 from linearmilpopt.viz.theme import palette, template
 
@@ -35,8 +36,23 @@ def _xy(points: FloatArray, geographic: bool) -> dict[str, FloatArray]:
     return {"x": points[:, 0], "y": points[:, 1]}
 
 
-def _frame(fig: go.Figure, geographic: bool, height: int = 620) -> go.Figure:
-    if geographic:
+def _network_coords(inst: TSPInstance | CVRPInstance) -> tuple[FloatArray, bool]:
+    """Project German cities once for all routes and replay frames."""
+    pts = _coords(inst.coords, inst.n)
+    if inst.geographic and inst.region == "DE":
+        return maps.project(pts), False
+    return pts, inst.geographic
+
+
+def _frame(
+    fig: go.Figure, inst: TSPInstance | CVRPInstance, dark: bool, height: int = 620
+) -> go.Figure:
+    if inst.geographic and inst.region == "DE":
+        assert inst.coords is not None
+        maps.germany(fig, dark)
+        maps.city_labels(fig, inst.coords, inst.names, list(range(inst.n)), dark)
+        return fig
+    if inst.geographic:
         fig.update_geos(fitbounds="locations", projection_type="mercator", resolution=50)
     else:
         fig.update_xaxes(showgrid=False, showticklabels=False, zeroline=False, constrain="domain")
@@ -56,14 +72,14 @@ def _segments(points: FloatArray, edges: Sequence[tuple[int, int]]) -> FloatArra
 def tour_map(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) -> go.Figure:
     """The optimal tour; hover a city for its position in the tour."""
     p = palette(dark)
-    pts = _coords(inst.coords, inst.n)
+    pts, geo = _network_coords(inst)
     closed = np.array([*sol.tour, sol.tour[0]])
-    trace = _trace(inst.geographic)
+    trace = _trace(geo)
     position = {v: k for k, v in enumerate(sol.tour)}
     fig = go.Figure(
         [
             trace(
-                **_xy(pts[closed], inst.geographic),
+                **_xy(pts[closed], geo),
                 mode="lines",
                 line={"width": 2, "color": p.categorical[0]},
                 hoverinfo="skip",
@@ -71,11 +87,11 @@ def tour_map(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) -> go.F
                 showlegend=False,
             ),
             trace(
-                **_xy(pts, inst.geographic),
+                **_xy(pts, geo),
                 mode="markers",
                 marker={
                     "size": 9,
-                    "color": p.categorical[NODE],
+                    "color": p.customer if inst.region == "DE" else p.categorical[NODE],
                     "line": {"width": 2, "color": p.surface},
                 },
                 text=[
@@ -92,7 +108,7 @@ def tour_map(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) -> go.F
     if inst.reference is not None:
         title += f" (published optimum {inst.reference:,.0f})"
     fig.update_layout(template=template(dark), title=title)
-    return _frame(fig, inst.geographic)
+    return _frame(fig, inst, dark)
 
 
 def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) -> go.Figure:
@@ -102,15 +118,15 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
     what the next cuts eliminate. Use the slider or press play.
     """
     p = palette(dark)
-    pts = _coords(inst.coords, inst.n)
+    pts, geo = _network_coords(inst)
     frames_src = [f for f in sol.history if f.n_subtours > 1][:60]
     final = (tuple(sol.edges()), 1)
     steps = [(f.edges, f.n_subtours) for f in frames_src] + [final]
-    trace = _trace(inst.geographic)
+    trace = _trace(geo)
 
     def edge_trace(edges: Sequence[tuple[int, int]]) -> go.Scatter | go.Scattergeo:
         return trace(
-            **_xy(_segments(pts, edges), inst.geographic),
+            **_xy(_segments(pts, edges), geo),
             mode="lines",
             line={"width": 2, "color": p.categorical[0]},
             hoverinfo="skip",
@@ -118,9 +134,13 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
         )
 
     cities = trace(
-        **_xy(pts, inst.geographic),
+        **_xy(pts, geo),
         mode="markers",
-        marker={"size": 8, "color": p.categorical[NODE], "line": {"width": 2, "color": p.surface}},
+        marker={
+            "size": 8,
+            "color": p.customer if inst.region == "DE" else p.categorical[NODE],
+            "line": {"width": 2, "color": p.surface},
+        },
         text=list(inst.names),
         hoverinfo="text",
         showlegend=False,
@@ -186,33 +206,39 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
             }
         ],
     )
-    return _frame(fig, inst.geographic, height=660)
+    return _frame(fig, inst, dark, height=660)
 
 
 def route_map(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> go.Figure:
     """Vehicle routes from the depot; each route is labelled with its load."""
     p = palette(dark)
-    pts = _coords(inst.coords, inst.n)
-    trace = _trace(inst.geographic)
+    pts, geo = _network_coords(inst)
+    trace = _trace(geo)
     fig = go.Figure()
+    german = inst.region == "DE"
     for k, (route, load, cost) in enumerate(zip(sol.routes, sol.loads, sol.costs, strict=True)):
         path = np.array([0, *route, 0])
         fig.add_trace(
             trace(
-                **_xy(pts[path], inst.geographic),
+                **_xy(pts[path], geo),
                 mode="lines",
-                line={"width": 2, "color": p.ink_secondary},
+                line={
+                    "width": 2,
+                    "color": p.categorical[k % len(p.categorical)] if german else p.ink_secondary,
+                },
                 opacity=0.8,
-                name=f"route {k + 1}",
+                name=f"R{k + 1} · {load:g}/{inst.capacity:g}" if german else f"route {k + 1}",
                 text=f"<b>route {k + 1}</b><br>load {load:g} / {inst.capacity:g}<br>cost {cost:,.0f}",
                 hoverinfo="text",
-                showlegend=False,
+                showlegend=german,
             )
         )
+        if german:
+            continue
         mid = pts[list(route)].mean(axis=0)  # inside the route's petal, away from markers
         fig.add_trace(
             trace(
-                **_xy(mid[None, :], inst.geographic),
+                **_xy(mid[None, :], geo),
                 mode="text",
                 text=[f"R{k + 1} · {load:g}/{inst.capacity:g}"],
                 textposition="middle center",
@@ -223,12 +249,14 @@ def route_map(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> g
         )
     fig.add_trace(
         trace(
-            **_xy(pts[1:], inst.geographic),
+            **_xy(pts[1:], geo),
             mode="markers",
             name="customer (size = demand)",
             marker={
-                "size": 6 + 14 * np.sqrt(inst.demand[1:] / max(inst.demand[1:].max(), 1e-12)),
-                "color": p.categorical[NODE],
+                "size": 6
+                + (8 if german else 14)
+                * np.sqrt(inst.demand[1:] / max(inst.demand[1:].max(), 1e-12)),
+                "color": p.customer if inst.region == "DE" else p.categorical[NODE],
                 "line": {"width": 2, "color": p.surface},
             },
             text=[f"<b>{inst.names[v]}</b><br>demand {inst.demand[v]:g}" for v in range(1, inst.n)],
@@ -237,13 +265,13 @@ def route_map(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> g
     )
     fig.add_trace(
         trace(
-            **_xy(pts[:1], inst.geographic),
+            **_xy(pts[:1], geo),
             mode="markers",
             name="depot",
             marker={
                 "size": 18,
                 "symbol": "square",
-                "color": p.categorical[DEPOT],
+                "color": p.depot if inst.region == "DE" else p.categorical[DEPOT],
                 "line": {"width": 2, "color": p.surface},
             },
             text=[f"<b>{inst.names[0]}</b> (depot)"],
@@ -256,7 +284,7 @@ def route_map(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> g
     fig.update_layout(
         template=template(dark), title=title, legend={"orientation": "h", "y": -0.02, "x": 0}
     )
-    return _frame(fig, inst.geographic)
+    return _frame(fig, inst, dark)
 
 
 def route_loads(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> go.Figure:

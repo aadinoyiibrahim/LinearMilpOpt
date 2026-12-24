@@ -55,8 +55,8 @@ def frames(
             tr.visible = k in shown
             if k == newest:
                 tr.line.color, tr.opacity = p.categorical[3], 0.95  # amber: just added
-            else:
-                tr.line.color, tr.opacity = p.ink_secondary, 0.55
+                if tr.mode == "lines+markers":
+                    tr.marker.color = tr.line.color
         f.update_layout(title={"text": title, "x": 0.02, "font": {"size": 17}})
         return f
 

@@ -5,7 +5,8 @@ from __future__ import annotations
 import numpy as np
 import plotly.graph_objects as go
 
-from linearmilpopt.problems.transport import TransportInstance, TransportSolution
+from linearmilpopt.problems.transport import TOL, TransportInstance, TransportSolution
+from linearmilpopt.viz import maps
 from linearmilpopt.viz.theme import palette, sequential_scale, template
 
 DEPOT, CUSTOMER = 0, 1  # categorical slots
@@ -20,21 +21,33 @@ def _xy(points: np.ndarray, geographic: bool) -> dict[str, np.ndarray]:
 
 
 def flow_map(inst: TransportInstance, sol: TransportSolution, *, dark: bool = False) -> go.Figure:
-    """Depots, customers and the optimal shipments; line width proportional to flow."""
+    """Depots, customers and the optimal shipments; line width scaled by square root of flow."""
     p = palette(dark)
-    trace = go.Scattergeo if inst.geographic else go.Scatter
+    german = inst.geographic and inst.region == "DE"
+    trace = go.Scattergeo if inst.geographic and not german else go.Scatter
+
+    def coords(points: np.ndarray) -> dict[str, np.ndarray]:
+        return _xy(maps.project(points), False) if german else _xy(points, inst.geographic)
+
     fig = go.Figure()
 
     routes = sol.routes()
     peak = max((f for _, _, f in routes), default=1.0)
     for i, j, f in routes:
         ends = np.vstack([inst.source_xy[i], inst.sink_xy[j]])
+        arrow = None
+        if german and np.linalg.norm(np.diff(maps.project(ends), axis=0)) > 1:
+            ends = np.vstack([ends[0], ends.mean(axis=0), ends[1]])
+            arrow = dict(
+                symbol="arrow", angleref="previous", size=[0, 10, 0], color=p.flow, line_width=0
+            )
         fig.add_trace(
             trace(
-                **_xy(ends, inst.geographic),
-                mode="lines",
-                line={"width": 1.0 + 6.0 * f / peak, "color": p.ink_secondary},
-                opacity=0.55,
+                **coords(ends),
+                mode="lines+markers" if arrow else "lines",
+                marker=arrow,
+                line={"width": 0.8 + 4.2 * np.sqrt(f / peak), "color": p.flow},
+                opacity=0.73,
                 hoverinfo="text",
                 text=f"<b>{f:,.1f}</b> units<br>{inst.sources[i]} → {inst.sinks[j]}"
                 f"<br>{inst.cost[i, j]:,.1f} {inst.cost_unit} per unit",
@@ -43,6 +56,25 @@ def flow_map(inst: TransportInstance, sol: TransportSolution, *, dark: bool = Fa
         )
 
     used = sol.flow.sum(axis=1)
+    customer_hover = []
+    for j, name in enumerate(inst.sinks):
+        suppliers = np.flatnonzero(sol.flow[:, j] > TOL)
+        allocation = "".join(
+            f"<br>{inst.sources[i]} · {sol.flow[i, j]:,.1f} units" for i in suppliers
+        )
+        customer_hover.append(f"<b>{name}</b><br>Demand {inst.demand[j]:,.1f}{allocation}")
+    if german:
+        priority = [
+            *np.argsort(-inst.supply).tolist(),
+            *(len(inst.sources) + np.argsort(-inst.demand)).tolist(),
+        ]
+        maps.city_labels(
+            fig,
+            np.vstack([inst.source_xy, inst.sink_xy]),
+            inst.sources + inst.sinks,
+            priority,
+            dark,
+        )
     for slot, label, xy, mass, hover in (
         (
             DEPOT,
@@ -59,22 +91,20 @@ def flow_map(inst: TransportInstance, sol: TransportSolution, *, dark: bool = Fa
             "Customer (size = demand)",
             inst.sink_xy,
             inst.demand,
-            [
-                f"<b>{n}</b><br>demand {d:,.1f}"
-                for n, d in zip(inst.sinks, inst.demand, strict=True)
-            ],
+            customer_hover,
         ),
     ):
-        size = 8.0 + 22.0 * np.sqrt(mass / max(mass.max(), 1e-12))
+        size = (9 if slot == DEPOT else 5) + 8 * np.sqrt(mass / max(mass.max(), 1e-12))
         fig.add_trace(
             trace(
-                **_xy(xy, inst.geographic),
+                **coords(xy),
                 mode="markers",
                 name=label,
                 marker={
                     "size": size,
-                    "color": p.categorical[slot],
-                    "line": {"width": 2, "color": p.surface},
+                    "color": p.depot if slot == DEPOT else p.customer,
+                    "opacity": 1,
+                    "line": {"width": 1.3, "color": p.surface},
                     "symbol": "square" if slot == DEPOT else "circle",
                 },
                 hoverinfo="text",
@@ -84,11 +114,24 @@ def flow_map(inst: TransportInstance, sol: TransportSolution, *, dark: bool = Fa
 
     fig.update_layout(
         template=template(dark),
-        title=f"Optimal shipments · total cost {sol.total_cost:,.1f} {inst.cost_unit}·units",
+        title=f"Shipments · total cost {sol.total_cost:,.1f} {inst.cost_unit}·units",
         legend={"orientation": "h", "y": -0.02, "x": 0},
         height=620,
     )
-    if inst.geographic:
+    if german:
+        maps.germany(fig, dark)
+        fig.update_layout(legend=dict(itemclick=False, itemdoubleclick=False))
+        fig.data[-2].name = "Depot · capacity"
+        fig.data[-1].name = "City · demand"
+        fig.add_scatter(
+            x=[None],
+            y=[None],
+            mode="lines",
+            line=dict(color=p.flow, width=3),
+            name="Width · √flow",
+            hoverinfo="skip",
+        )
+    elif inst.geographic:
         fig.update_geos(fitbounds="locations", projection_type="mercator", resolution=50)
     else:
         fig.update_xaxes(showgrid=False, showticklabels=False, constrain="domain")
@@ -199,3 +242,29 @@ def all_figures(
         figs.append(shadow_prices(inst, sol, dark=dark))
     figs.append(flow_matrix(inst, sol, dark=dark))
     return figs
+
+
+def overview_map(
+    fig: go.Figure,
+    inst: TransportInstance,
+    sol: TransportSolution,
+    focus: str | None,
+    *,
+    dark: bool = False,
+) -> go.Figure:
+    """Highlight a depot's shipments on a compact copy, preserving the full report."""
+    view = go.Figure(fig)
+    view.update_layout(
+        height=660 if inst.region == "DE" else 490, title_text="Shipment network", margin_t=40
+    )
+    if focus is not None:
+        routes = sol.routes()
+        for trace, (i, _, _) in zip(view.data[: len(routes)], routes, strict=True):
+            if inst.sources[i] == focus:
+                trace.opacity = 1
+                trace.line.color = palette(dark).categorical[3]
+                if trace.mode == "lines+markers":
+                    trace.marker.color = trace.line.color
+            else:
+                trace.opacity = 0.12
+    return view

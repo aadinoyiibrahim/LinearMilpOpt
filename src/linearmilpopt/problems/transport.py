@@ -53,6 +53,7 @@ class TransportInstance:
         source_xy: Coordinates of depots, ``(m, 2)``; ``[lat, lon]`` if ``geographic``.
         sink_xy: Coordinates of customers, ``(n, 2)``.
         geographic: Whether coordinates are latitude/longitude.
+        region: Optional country code for regional map layers.
         cost_unit: Label for the cost unit (e.g. ``"km"``).
     """
 
@@ -65,6 +66,7 @@ class TransportInstance:
     sink_xy: FloatArray
     geographic: bool = False
     cost_unit: str = "distance"
+    region: str | None = None
 
     def __post_init__(self) -> None:
         m, n = len(self.sources), len(self.sinks)
@@ -124,6 +126,7 @@ class TransportInstance:
         n_sources: int,
         seed: int = 0,
         slack: float = 0.1,
+        region: str | None = None,
         cost: Literal["haversine", "road"] = "haversine",
     ) -> TransportInstance:
         """Split cities into depots and customers; mass is population (thousands).
@@ -162,6 +165,7 @@ class TransportInstance:
             src_xy,
             snk_xy,
             geographic=True,
+            region=region,
             cost_unit="km" if cost == "haversine" else "road km",
         )
 

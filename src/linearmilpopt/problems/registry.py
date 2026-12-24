@@ -62,6 +62,7 @@ def load_transport_instance(inst: InstanceSettings) -> TransportInstance:
             seed=inst.seed,
             slack=cp.slack,
             cost=cp.cost,
+            region="DE",
         )
     raise ValueError(f"transport: unsupported instance source {inst.source!r}")
 
@@ -98,6 +99,7 @@ def load_facility_instance(inst: InstanceSettings) -> FacilityInstance:
         cp = CityFacilityParams.model_validate(inst.params)
         return FacilityInstance.from_cities(
             _cities(inst, cp.n_cities),
+            region="DE",
             n_candidates=cp.n_candidates,
             capacity_ratio=cp.capacity_ratio,
             fixed_cost=cp.fixed_cost,
@@ -128,7 +130,7 @@ def load_tsp_instance(inst: InstanceSettings) -> TSPInstance:
         return TSPInstance.random(SyntheticTSPParams.model_validate(inst.params).n, seed=inst.seed)
     if inst.source == "geonames-de":
         cp = CityTSPParams.model_validate(inst.params)
-        return TSPInstance.from_cities(_cities(inst, cp.n_cities))
+        return TSPInstance.from_cities(_cities(inst, cp.n_cities), region="DE")
     raise ValueError(f"tsp: unsupported instance source {inst.source!r}")
 
 
@@ -170,7 +172,7 @@ def load_cvrp_instance(inst: InstanceSettings) -> CVRPInstance:
                 raise ValueError(f"depot {cp.depot!r} not found among the cities")
             chosen = [*chosen[: cp.n_cities - 1], *depot]
         return CVRPInstance.from_cities(
-            chosen, depot=cp.depot, capacity=cp.capacity, vehicles=cp.vehicles
+            chosen, region="DE", depot=cp.depot, capacity=cp.capacity, vehicles=cp.vehicles
         )
     raise ValueError(f"cvrp: unsupported instance source {inst.source!r}")
 

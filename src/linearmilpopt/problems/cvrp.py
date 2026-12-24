@@ -53,6 +53,7 @@ class CVRPInstance:
     reference: float | None = None
     reference_routes: tuple[tuple[int, ...], ...] | None = None
     unit: str = "distance"
+    region: str | None = None
 
     def __post_init__(self) -> None:
         n = len(self.names)
@@ -131,6 +132,7 @@ class CVRPInstance:
         cls,
         cities: Sequence[City],
         *,
+        region: str | None = None,
         depot: str,
         capacity: float,
         vehicles: int,
@@ -146,7 +148,7 @@ class CVRPInstance:
         dist = np.floor(haversine_matrix(xy, xy) + 0.5)
         return cls(
             tuple(c.name for c in ordered), dist, demand, capacity, vehicles, xy,
-            geographic=True, unit="km",
+            geographic=True, region=region, unit="km",
         )  # fmt: skip
 
 

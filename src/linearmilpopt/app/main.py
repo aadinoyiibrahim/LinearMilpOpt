@@ -20,7 +20,6 @@ from linearmilpopt.core.backends import available_backends
 from linearmilpopt.core.config import ProblemKind, RunConfig
 
 ASSETS = Path(__file__).parent / "assets"
-LOGO = ASSETS / "logo.png"
 LOGO_MARK = ASSETS / "logo_mark.png"
 
 st.set_page_config(page_title="LinearMilpOpt", page_icon=str(LOGO_MARK), layout="wide")
@@ -79,9 +78,7 @@ def render_specs(
 def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
     """All settings; returns the problem, a validated config (or None) and the chart theme."""
     sb = st.sidebar
-    sb.image(str(LOGO), width="stretch")
-    sb.title("LinearMilpOpt")
-    sb.caption("LP / MILP with Gurobi and HiGHS on benchmark data")
+    sb.subheader("LinearMilpOpt")
     kind: ProblemKind = sb.selectbox(
         "Problem", list(logic.PROBLEMS), format_func=lambda k: logic.PROBLEMS[k], key="kind"
     )
@@ -100,7 +97,7 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
         base.instance.source if base and base.instance.source in choices else sources[0]
     )
 
-    with sb.expander("Instance", expanded=True):
+    with sb.expander("Instance", expanded=base is None):
         source = st.selectbox(
             "Source",
             sources,
@@ -127,7 +124,7 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
             f"{prefix}:{source}:params",
         )
 
-    with sb.expander("Model", expanded=True):
+    with sb.expander("Model", expanded=False):
         options = render_specs(
             logic.widget_specs(logic.options_model(kind)),
             dict(base.model) if base else {},
@@ -190,7 +187,7 @@ def chart(fig: Any, dark: bool) -> None:
     from linearmilpopt.viz.theme import palette
 
     surface = palette(dark).surface
-    fig.update_layout(paper_bgcolor=surface, plot_bgcolor=surface)
+    fig.update_layout(paper_bgcolor=surface, plot_bgcolor=fig.layout.plot_bgcolor or surface)
     st.plotly_chart(fig, width="stretch", theme=None)
 
 
@@ -225,7 +222,9 @@ def _fmt(value: Any) -> str:
 
 def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> None:
     """Solve button, KPIs, validation status, figures and downloads."""
-    if st.button("Solve", type="primary", key="solve", icon=":material/play_arrow:"):
+    if st.sidebar.button(
+        "Solve", width="stretch", type="primary", key="solve", icon=":material/play_arrow:"
+    ):
         with st.spinner("Solving ..."):
             st.session_state["result:solve"] = (key, logic.solve(cfg))
     outcome = stored_result("solve", key)
@@ -237,13 +236,30 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
         return
     result = outcome.result
     s = result.summary()
-    cols = st.columns(6)
-    cols[0].metric("Status", s["status"])
-    cols[1].metric("Objective", _fmt(s["objective"]))
-    cols[2].metric("Gap", "—" if s["gap"] is None else f"{100 * s['gap']:.3g}%")
-    cols[3].metric("Runtime", f"{s['runtime_s']:.3g} s")
-    cols[4].metric("Nodes", f"{s['nodes']:,}")
-    cols[5].metric("Backend", result.raw.backend, help=f"version {result.raw.backend_version}")
+    transport = kind == ProblemKind.TRANSPORT and result.solution is not None
+    if transport:
+        inst, sol = outcome.model.data, result.solution
+        shipped = sol.flow.sum()
+        capacity = inst.supply.sum()
+        average = sol.total_cost / shipped if shipped else None
+        cols = st.columns(4)
+        cols[0].metric("Objective", _fmt(s["objective"]), help=f"{inst.cost_unit} · units")
+        cols[1].metric(
+            "Mean distance",
+            f"{average:,.1f} {inst.cost_unit}" if average is not None else "—",
+            help="Weighted by shipment volume",
+        )
+        cols[2].metric("Capacity used", f"{shipped / capacity:.1%}" if capacity else "—")
+        cols[3].metric("Active routes", f"{len(sol.routes())} / {sol.flow.size}")
+
+    else:
+        cols = st.columns(6)
+        cols[0].metric("Status", s["status"])
+        cols[1].metric("Objective", _fmt(s["objective"]))
+        cols[2].metric("Gap", "—" if s["gap"] is None else f"{100 * s['gap']:.3g}%")
+        cols[3].metric("Runtime", f"{s['runtime_s']:.3g} s")
+        cols[4].metric("Nodes", f"{s['nodes']:,}")
+        cols[5].metric("Backend", result.raw.backend, help=f"version {result.raw.backend_version}")
     if s.get("reference") is not None:
         dev = s["reference_gap"]
         st.caption(f"Published optimum **{s['reference']:,g}** · deviation {dev:.2e}")
@@ -251,7 +267,11 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
         st.error("Independent validation failed:\n\n- " + "\n- ".join(result.violations[:10]))
     elif result.solution is not None:
         st.success(
-            "Solution re-checked against the raw data: all constraints hold.",
+            (
+                f"{s['status']} · {result.raw.backend} · {s['runtime_s']:.3g} s · Solution re-checked"
+                if transport
+                else "Solution re-checked against the raw data. All constraints hold."
+            ),
             icon=":material/verified:",
         )
     if result.solution is None:
@@ -260,8 +280,37 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
     from linearmilpopt.viz import figures_for
 
     figures = figures_for(outcome.model.kind.value, outcome.model.data, result.solution, dark=dark)
-    for fig in figures:
-        chart(fig, dark)
+    if transport:
+        from linearmilpopt.problems.transport import TOL
+        from linearmilpopt.viz.transport import overview_map
+
+        left, right = st.columns([1.55, 1])
+        with right:
+            focus = st.selectbox(
+                "Highlight depot",
+                [None, *inst.sources],
+                key="transport_focus",
+                format_func=lambda name: name or "All depots",
+            )
+            chart(figures[1], dark)
+            full = int((sol.utilisation(inst.supply) >= 1 - TOL).sum())
+            split = int(((sol.flow > TOL).sum(axis=0) > 1).sum())
+            st.markdown(
+                f"**{full} of {len(inst.sources)}** depots at capacity  \n"
+                f"**{split} of {len(inst.sinks)}** customers supplied by multiple depots"
+            )
+        with left:
+            chart(overview_map(figures[0], inst, sol, focus, dark=dark), dark)
+        with st.expander(
+            "Analysis · shadow prices and shipment matrix"
+            if sol.demand_duals is not None
+            else "Analysis · shipment matrix"
+        ):
+            for fig in figures[2:]:
+                chart(fig, dark)
+    else:
+        for fig in figures:
+            chart(fig, dark)
 
     from linearmilpopt.viz.report import model_subtitle, run_kpis, write_report
 
@@ -352,6 +401,10 @@ def show_model(cfg: RunConfig, built: logic.Outcome) -> None:
     """Model structure and exports (LP file, reproducible TOML config)."""
     assert built.model is not None
     lm = built.model.build()
+    stats = lm.stats()
+    st.caption(
+        f"{stats['integer_variables']:,} integer variables · {stats['nonzeros']:,} non-zeros"
+    )
     left, right = st.columns(2)
     with left:
         st.subheader("Variable blocks")
@@ -393,7 +446,7 @@ def show_model(cfg: RunConfig, built: logic.Outcome) -> None:
 def main() -> None:
     """Draw the page."""
     kind, cfg, dark = sidebar()
-    st.title(logic.PROBLEMS[kind])
+    st.subheader(logic.PROBLEMS[kind])
     if cfg is None:
         return
     key = cfg.model_dump_json()
@@ -403,24 +456,27 @@ def main() -> None:
         return
     stats = built.model.build().stats()
     source = logic.SOURCE_LABELS.get(cfg.instance.source or "", cfg.instance.source)
-    st.caption(f"{source} · **{cfg.instance.id}** · {cfg.problem.name}")
-    cols = st.columns(4)
-    cols[0].metric("Variables", f"{stats['variables']:,}")
-    cols[1].metric("Integer variables", f"{stats['integer_variables']:,}")
-    cols[2].metric("Constraints", f"{stats['constraints']:,}")
-    cols[3].metric("Non-zeros", f"{stats['nonzeros']:,}")
+    st.caption(
+        f"{source} · {cfg.instance.id} · {cfg.problem.name} · "
+        f"{stats['variables']:,} variables · {stats['constraints']:,} constraints"
+    )
     if warning := logic.licence_warning(built.model, cfg.solver.backend.value):
         st.warning(warning, icon=":material/warning:")
 
-    solution, compare, formulations, model = st.tabs(
-        ["Solution", "Compare backends", "Formulations", "Model & export"]
-    )
+    if kind == ProblemKind.TRANSPORT:
+        solution, compare, model = st.tabs(["Overview", "Compare backends", "Model & export"])
+        formulations = None
+    else:
+        solution, compare, formulations, model = st.tabs(
+            ["Solution", "Compare backends", "Formulations", "Model & export"]
+        )
     with solution:
         show_solution(kind, cfg, key, dark)
     with compare:
         show_compare(cfg, key)
-    with formulations:
-        show_variants(cfg, key, dark)
+    if formulations is not None:
+        with formulations:
+            show_variants(cfg, key, dark)
     with model:
         show_model(cfg, built)
 

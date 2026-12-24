@@ -55,3 +55,10 @@ license = "No explicit licence; classic public benchmarks. Cite the original aut
 citation = "Fisher & Thompson (1963, ft06/ft10/ft20); Lawrence (1984, la01-la40); Adams, Balas & Zawack (1988, abz); Applegate & Cook (1991, orb); Storer, Wu & Vaccari (1992, swv); Yamada & Nakano (1992, yn); Taillard (1993, ta)."
 files = "instances/<name> and instances.json (optimum or bounds per instance)"
 used_by = ["job_shop"]
+
+[natural-earth-de]
+title = "Natural Earth 1:10m Admin 1 states and provinces, simplified regional extract"
+homepage = "https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-1-states-provinces/"
+license = "Public domain"
+attribution = "Made with Natural Earth"
+used_by = ["transport", "facility_location", "tsp", "cvrp"]

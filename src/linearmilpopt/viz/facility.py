@@ -6,6 +6,7 @@ import numpy as np
 import plotly.graph_objects as go
 
 from linearmilpopt.problems.facility import FacilityInstance, FacilitySolution
+from linearmilpopt.viz import maps
 from linearmilpopt.viz.mip import mip_progress
 from linearmilpopt.viz.theme import palette, sequential_scale, template
 
@@ -17,10 +18,13 @@ def facility_map(inst: FacilityInstance, sol: FacilitySolution, *, dark: bool = 
     if inst.facility_xy is None or inst.customer_xy is None:
         raise ValueError("instance has no coordinates")
     p = palette(dark)
-    geo = inst.geographic
+    german = inst.geographic and inst.region == "DE"
+    geo = inst.geographic and not german
     trace = go.Scattergeo if geo else go.Scatter
 
     def xy(points: np.ndarray) -> dict[str, np.ndarray]:
+        if german:
+            points = maps.project(points)
         return (
             {"lat": points[:, 0], "lon": points[:, 1]}
             if geo
@@ -36,7 +40,10 @@ def facility_map(inst: FacilityInstance, sol: FacilitySolution, *, dark: bool = 
             trace(
                 **xy(np.vstack([inst.facility_xy[i], inst.customer_xy[j]])),
                 mode="lines",
-                line={"width": 0.8 + 4.0 * flows[i, j] / peak, "color": p.ink_secondary},
+                line={
+                    "width": 0.8 + 4.0 * flows[i, j] / peak,
+                    "color": p.flow if german else p.ink_secondary,
+                },
                 opacity=0.5,
                 hoverinfo="text",
                 text=f"{inst.customers[j]} ← {inst.facilities[i]}"
@@ -51,8 +58,8 @@ def facility_map(inst: FacilityInstance, sol: FacilitySolution, *, dark: bool = 
             mode="markers",
             name="Customer (size = demand)",
             marker={
-                "size": 6 + 18 * np.sqrt(inst.demand / inst.demand.max()),
-                "color": p.categorical[CUSTOMER],
+                "size": 6 + (8 if german else 18) * np.sqrt(inst.demand / inst.demand.max()),
+                "color": p.customer if german else p.categorical[CUSTOMER],
                 "line": {"width": 2, "color": p.surface},
             },
             hoverinfo="text",
@@ -74,7 +81,9 @@ def facility_map(inst: FacilityInstance, sol: FacilitySolution, *, dark: bool = 
                 marker={
                     "size": 16 if is_open else 11,
                     "symbol": "square" if is_open else "square-open",
-                    "color": p.categorical[FACILITY] if is_open else p.muted,
+                    "color": (p.depot if german else p.categorical[FACILITY])
+                    if is_open
+                    else p.muted,
                     "line": {"width": 2, "color": p.surface if is_open else p.muted},
                 },
                 hoverinfo="text",
@@ -93,7 +102,12 @@ def facility_map(inst: FacilityInstance, sol: FacilitySolution, *, dark: bool = 
         legend={"orientation": "h", "y": -0.02, "x": 0},
         height=640,
     )
-    if geo:
+    if german:
+        maps.germany(fig, dark)
+        maps.city_labels(
+            fig, inst.customer_xy, inst.customers, np.argsort(-inst.demand).tolist(), dark
+        )
+    elif geo:
         fig.update_geos(fitbounds="locations", projection_type="mercator", resolution=50)
     else:
         fig.update_xaxes(showgrid=False, showticklabels=False, constrain="domain")

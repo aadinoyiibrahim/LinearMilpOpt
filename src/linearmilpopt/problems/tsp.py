@@ -56,6 +56,7 @@ class TSPInstance:
     reference: float | None = None
     optimal_tour: tuple[int, ...] | None = None
     unit: str = "distance"
+    region: str | None = None
 
     def __post_init__(self) -> None:
         n = len(self.names)
@@ -100,11 +101,13 @@ class TSPInstance:
         return cls(tuple(f"N{i}" for i in range(n)), dist, pts)
 
     @classmethod
-    def from_cities(cls, cities: Sequence[City]) -> TSPInstance:
+    def from_cities(cls, cities: Sequence[City], *, region: str | None = None) -> TSPInstance:
         """Round trip through German cities; distances in whole km (great circle)."""
         xy = np.array([[c.lat, c.lon] for c in cities])
         dist = np.floor(haversine_matrix(xy, xy) + 0.5)
-        return cls(tuple(c.name for c in cities), dist, xy, geographic=True, unit="km")
+        return cls(
+            tuple(c.name for c in cities), dist, xy, geographic=True, region=region, unit="km"
+        )
 
 
 class TSPOptions(BaseModel):

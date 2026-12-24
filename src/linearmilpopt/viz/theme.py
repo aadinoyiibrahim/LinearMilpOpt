@@ -28,34 +28,43 @@ class Palette:
     axis: str
     categorical: tuple[str, ...]
     sequential: tuple[str, ...]
+    depot: str
+    customer: str
+    flow: str
     land: str
     border: str
 
 
 LIGHT = Palette(
-    surface="#fcfcfb",
-    page="#f9f9f7",
-    ink="#0b0b0b",
-    ink_secondary="#52514e",
-    muted="#898781",
-    grid="#e1e0d9",
-    axis="#c3c2b7",
+    surface="#ffffff",
+    page="#f8fafc",
+    ink="#0f172a",
+    ink_secondary="#475569",
+    muted="#64748b",
+    grid="#e2e8f0",
+    axis="#cbd5e1",
     categorical=("#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7"),
     sequential=("#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"),
-    land="#f0efec",
+    depot="#163b65",
+    customer="#008779",
+    flow="#3978c5",
+    land="#e9eef4",
     border="rgba(11,11,11,0.10)",
 )
 DARK = Palette(
-    surface="#1a1a19",
-    page="#0d0d0d",
+    surface="#101c2c",
+    page="#0b1321",
     ink="#ffffff",
-    ink_secondary="#c3c2b7",
-    muted="#898781",
-    grid="#2c2c2a",
-    axis="#383835",
+    ink_secondary="#cbd5e1",
+    muted="#94a3b8",
+    grid="#293950",
+    axis="#42556b",
     categorical=("#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9"),
     sequential=("#104281", "#184f95", "#1c5cab", "#2a78d6", "#5598e7", "#86b6ef", "#cde2fb"),
-    land="#262624",
+    depot="#ffbd62",
+    customer="#46d4bd",
+    flow="#79b5ff",
+    land="#283445",
     border="rgba(255,255,255,0.10)",
 )
 FONT = "Inter, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif"

@@ -153,3 +153,20 @@ def test_page_compare_variants_and_switching(app) -> None:  # type: ignore[no-un
     app.selectbox(key="kind").set_value("cvrp").run()  # the job-shop result must not leak
     assert not app.exception
     assert any("press **Solve**" in i.value for i in app.info)
+
+
+@pytest.mark.skipif(not INSTALLED, reason="no solver backend installed")
+def test_german_transport_overview(app) -> None:  # type: ignore[no-untyped-def]
+    app.run()
+    app.selectbox(key="kind").set_value("transport").run()
+    app.selectbox(key="preset:transport").set_value("transport_de_cities").run()
+    app.button(key="solve").click().run()
+    assert not app.exception
+    assert "Formulations" not in [tab.label for tab in app.tabs]
+    metrics = {m.label: m.value for m in app.metric}
+    assert metrics["Mean distance"] == "205.3 km"
+    assert metrics["Capacity used"] == "90.9%"
+    app.selectbox(key="transport_focus").set_value("Munich").run()
+    app.toggle(key="dark").set_value(True).run()
+    assert not app.exception
+    assert app.selectbox(key="transport_focus").value == "Munich"
