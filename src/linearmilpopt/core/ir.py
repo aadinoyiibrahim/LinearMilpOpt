@@ -1,21 +1,4 @@
-r"""Solver-neutral intermediate representation (IR) of a linear / mixed-integer model.
-
-Every model in this package is compiled to the canonical form
-
-.. math::
-
-    \min_x / \max_x \; c^\top x + c_0
-    \quad\text{s.t.}\quad A x \;\{\le, =, \ge\}\; b,
-    \quad \ell \le x \le u,
-    \quad x_j \in \mathbb{Z} \;\; (j \in \mathcal{I}).
-
-Problems never talk to a solver directly. They declare *blocks* of variables
-and constraints through :class:`ModelBuilder`; each backend (Gurobi, HiGHS)
-translates the resulting :class:`LinearModel` with its native matrix API. Blocks
-keep the algebra readable: a transport model has one ``flow`` block of shape
-``(m, n)`` and constraint blocks ``supply`` and ``demand``, and solution values or
-duals are read back by block rather than by raw index.
-"""
+"""Solver-neutral intermediate representation (IR) of a linear / mixed-integer model."""
 
 from __future__ import annotations
 
@@ -32,7 +15,6 @@ import scipy.sparse as sp
 FloatArray = npt.NDArray[np.float64]
 IntArray = npt.NDArray[np.int64]
 ArrayLike = float | Sequence[float] | npt.NDArray[Any]
-#: Dense array, nested list or any SciPy sparse matrix/array.
 MatrixLike: TypeAlias = Any
 
 
@@ -149,10 +131,7 @@ class LinearModel:
         return bool(self.integer_mask.any())
 
     def relaxed(self) -> LinearModel:
-        """Continuous (LP) relaxation: same model with every integrality dropped.
-
-        Binary bounds are already ``[0, 1]``, so only the variable types change.
-        """
+        """Return the model with integrality constraints removed."""
         return replace(
             self,
             name=f"{self.name}_lp",
@@ -161,11 +140,7 @@ class LinearModel:
         )
 
     def with_cuts(self, cuts: Sequence[Any], name: str = "cuts") -> LinearModel:
-        """A copy with extra rows appended as one constraint block ``name``.
-
-        ``cuts`` are :class:`~linearmilpopt.core.result.Cut` objects (``cols``,
-        ``coefs``, ``sense``, ``rhs``). Used for row generation.
-        """
+        """A copy with extra rows appended as one constraint block ``name``."""
         if not cuts:
             return self
         if name in self.constr_blocks:
@@ -176,7 +151,6 @@ class LinearModel:
         extra = sp.csr_array((vals, (rows, cols)), shape=(len(cuts), self.num_vars))
         senses = np.array([c.sense.value for c in cuts])
         blocks = dict(self.constr_blocks)
-        # Mixed senses are allowed here; the block records the first one.
         blocks[name] = ConstrBlock(name, self.num_constrs, len(cuts), cuts[0].sense)
         return replace(
             self,
@@ -216,6 +190,7 @@ class LinearModel:
 
 
 def _block_names(blocks: Any) -> list[str]:
+    """Expand block names into individual element labels."""
     names: list[str] = []
     for name, shape in blocks:
         names.extend(f"{name}[{','.join(map(str, idx))}]" for idx in np.ndindex(*shape))
@@ -223,17 +198,10 @@ def _block_names(blocks: Any) -> list[str]:
 
 
 class ModelBuilder:
-    """Incrementally declare variable and constraint blocks, then :meth:`build`.
-
-    Example:
-        >>> b = ModelBuilder("toy", ObjSense.MAXIMIZE)
-        >>> x = b.add_vars("x", 2, obj=[3.0, 5.0])
-        >>> _ = b.add_constrs("cap", [(x, [[1, 0], [0, 2], [3, 2]])], Sense.LE, [4, 12, 18])
-        >>> b.build().num_constrs
-        3
-    """
+    """Incrementally declare variable and constraint blocks, then :meth:`build`."""
 
     def __init__(self, name: str, sense: ObjSense = ObjSense.MINIMIZE) -> None:
+        """Start an empty model with the requested objective sense."""
         self.name = name
         self.sense = sense
         self._c0 = 0.0
@@ -261,19 +229,7 @@ class ModelBuilder:
         vtype: VarType = VarType.CONTINUOUS,
         obj: ArrayLike = 0.0,
     ) -> VarBlock:
-        """Add a block of variables.
-
-        Args:
-            name: Unique block name.
-            shape: Block shape, e.g. ``(m, n)``.
-            lb: Lower bounds (scalar or broadcastable to ``shape``).
-            ub: Upper bounds (scalar or broadcastable to ``shape``).
-            vtype: Domain of every variable in the block.
-            obj: Objective coefficients (scalar or broadcastable to ``shape``).
-
-        Returns:
-            The block handle, used in constraints and to read solutions.
-        """
+        """Add a block of variables."""
         self._check_new_name(name, self._var_blocks)
         shape_t = (shape,) if isinstance(shape, int) else tuple(shape)
         if any(s <= 0 for s in shape_t):
@@ -305,18 +261,7 @@ class ModelBuilder:
         sense: Sense,
         rhs: ArrayLike,
     ) -> ConstrBlock:
-        r"""Add the block of constraints :math:`\sum_k M_k x_{B_k} \;\text{sense}\; b`.
-
-        Args:
-            name: Unique block name.
-            terms: Pairs ``(block, M)`` where ``M`` has shape ``(rows, block.size)``
-                and acts on the block's variables in row-major (C) order.
-            sense: Common sense of all rows.
-            rhs: Right-hand side, scalar or of length ``rows``.
-
-        Returns:
-            The constraint block handle (used to read duals).
-        """
+        """Add a block of linear constraints."""
         self._check_new_name(name, self._constr_blocks)
         if not terms:
             raise ValueError(f"constraint block '{name}' has no terms")
@@ -383,6 +328,7 @@ class ModelBuilder:
 
     @staticmethod
     def _check_new_name(name: str, existing: Mapping[str, object]) -> None:
+        """Reject invalid or duplicate block names."""
         if not name.isidentifier():
             raise ValueError(f"block name must be a valid identifier, got {name!r}")
         if name in existing:
@@ -390,11 +336,7 @@ class ModelBuilder:
 
 
 def sum_over(shape: tuple[int, int], axis: int) -> sp.csr_array:
-    r"""Matrix that sums a row-major ``(m, n)`` block along ``axis``.
-
-    ``axis=1`` gives :math:`I_m \otimes \mathbf{1}_n^\top` (one row per ``i``,
-    summing over ``j``); ``axis=0`` gives :math:`\mathbf{1}_m^\top \otimes I_n`.
-    """
+    """Matrix that sums a row-major ``(m, n)`` block along ``axis``."""
     m, n = shape
     if axis == 1:
         return sp.csr_array(sp.kron(sp.eye_array(m), np.ones((1, n))))

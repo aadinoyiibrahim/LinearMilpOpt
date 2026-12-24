@@ -1,28 +1,4 @@
-r"""Job-shop scheduling: minimise the makespan :math:`C_{\max}` (MILP).
-
-Every job visits machines in a fixed order; operation :math:`o` needs machine
-:math:`\mu_o` for :math:`p_o` time units; a machine processes one operation at a
-time and operations are not interrupted.
-
-* **Disjunctive** (Manne 1960): start times :math:`s_o`, job precedences, and one
-  binary :math:`y_{ab}` per pair of operations on the same machine choosing
-  which goes first, linked through big-M constraints
-
-  .. math::
-
-      s_a + p_a \le s_b + M_{ab}(1 - y_{ab}), \qquad
-      s_b + p_b \le s_a + M_{ba}\, y_{ab}.
-
-  :math:`M` is derived from a horizon :math:`H` (an upper bound on the optimal
-  makespan): ``big_m = "tight"`` takes :math:`H` from a Giffler-Thompson
-  schedule, ``"naive"`` uses :math:`H = \sum_o p_o`. Same integer solutions,
-  very different LP relaxations - the classic big-M lesson.
-* **Time-indexed** (Bowman 1959): :math:`x_{o,t} = 1` if :math:`o` starts at
-  integer time :math:`t`. Machine capacity is a clique constraint per machine and
-  period. The LP relaxation is much stronger, but the model grows with the
-  horizon, so it is practical only for short integer processing times. Start
-  windows are trimmed with heads and tails: :math:`t \in [r_o, H - q_o - p_o]`.
-"""
+"""Minimise the makespan of a job-shop schedule."""
 
 from __future__ import annotations
 
@@ -50,13 +26,14 @@ class JobShopInstance:
     """Immutable job-shop instance; operation ``o = j * n_ops + k`` is step ``k`` of job ``j``."""
 
     name: str
-    machines: npt.NDArray[np.int64]  # (n_jobs, n_ops)
-    durations: FloatArray  # (n_jobs, n_ops)
+    machines: npt.NDArray[np.int64]
+    durations: FloatArray
     reference: float | None = None
     lower_bound_ref: float | None = None
     upper_bound_ref: float | None = None
 
     def __post_init__(self) -> None:
+        """Validate the instance data."""
         if self.machines.ndim != 2 or self.machines.shape != self.durations.shape:
             raise ValueError("machines and durations must be (n_jobs, n_ops) arrays of equal shape")
         if self.machines.size == 0:
@@ -144,16 +121,7 @@ class JobShopInstance:
 
 
 def giffler_thompson(inst: JobShopInstance, rule: Literal["mwkr", "spt"] = "mwkr") -> FloatArray:
-    """Active schedule (Giffler & Thompson 1960) with a priority rule.
-
-    Repeatedly take the schedulable operation with the earliest possible
-    completion ``C*``, consider all operations on its machine that could start
-    before ``C*`` (the conflict set) and schedule the one with the highest
-    priority: most work remaining (``mwkr``) or shortest processing time (``spt``).
-
-    Returns:
-        Start times, shape ``(n_jobs, n_ops)``.
-    """
+    """Active schedule (Giffler & Thompson 1960) with a priority rule."""
     n, k = inst.n_jobs, inst.n_ops
     nxt = np.zeros(n, dtype=np.int64)
     job_ready = np.zeros(n)
@@ -188,14 +156,7 @@ def best_heuristic(inst: JobShopInstance) -> FloatArray:
 
 
 def left_shift(inst: JobShopInstance, starts: FloatArray) -> FloatArray:
-    """Semi-active schedule with the same machine sequences.
-
-    Each operation starts as soon as its job predecessor and machine predecessor
-    have finished. Processing operations in order of their original start time
-    respects both precedence types, so one pass suffices; the makespan cannot
-    increase. MIP solutions are often not left-justified (non-critical
-    operations may float), which would hide the critical path.
-    """
+    """Semi-active schedule with the same machine sequences."""
     s, p, mu = starts.ravel(), inst.p, inst.mu
     out = np.zeros_like(s)
     job_ready = np.zeros(inst.n_jobs)
@@ -208,11 +169,7 @@ def left_shift(inst: JobShopInstance, starts: FloatArray) -> FloatArray:
 
 
 def critical_path(inst: JobShopInstance, starts: FloatArray) -> list[int]:
-    """One critical path (operations without slack), from first to last.
-
-    Walk back from an operation that ends at the makespan: its predecessor is the
-    job predecessor or the machine predecessor that ends exactly at its start.
-    """
+    """Trace a critical path through operations with no slack."""
     s, p, mu = starts.ravel(), inst.p, inst.mu
     end = s + p
     cur = int(np.argmax(end))
@@ -224,7 +181,7 @@ def critical_path(inst: JobShopInstance, starts: FloatArray) -> list[int]:
         cands += [int(o) for o in np.flatnonzero((mu == mu[cur]) & (np.arange(len(s)) != cur))]
         preds = [o for o in cands if abs(end[o] - s[cur]) < TOL and s[o] < s[cur] + TOL]
         if not preds:
-            break  # idle time before cur: the path starts here
+            break
         cur = preds[0]
         path.append(cur)
     return path[::-1]
@@ -244,7 +201,7 @@ class JobShopOptions(BaseModel):
 class JobShopSolution:
     """Start times, makespan and a critical path."""
 
-    starts: FloatArray  # (n_jobs, n_ops)
+    starts: FloatArray
     makespan: float
     objective: float
     critical: tuple[int, ...]
@@ -265,6 +222,7 @@ class JobShopModel(OptimizationModel[JobShopInstance, JobShopSolution, JobShopOp
     _x_t: FloatArray
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Initialise the model and its schedule cache."""
         super().__init__(*args, **kwargs)
         self._heuristic: FloatArray | None = None
 
@@ -282,17 +240,20 @@ class JobShopModel(OptimizationModel[JobShopInstance, JobShopSolution, JobShopOp
         return float((self.heuristic_starts() + inst.durations).max())
 
     def _build(self, builder: ModelBuilder) -> None:
+        """Construct the model variables and constraints."""
         if self.options.formulation == "disjunctive":
             self._build_disjunctive(builder)
         else:
             self._build_time_indexed(builder)
 
     def _precedence_rows(self) -> tuple[IntArray, IntArray]:
+        """Enforce operation order within each job."""
         n, k = self.data.n_jobs, self.data.n_ops
         before = np.array([j * k + s for j in range(n) for s in range(k - 1)], dtype=np.int64)
         return before, before + 1
 
     def _build_disjunctive(self, builder: ModelBuilder) -> None:
+        """Build the disjunctive scheduling formulation."""
         inst, horizon = self.data, self.horizon()
         p, r, q = inst.p, inst.heads, inst.tails
         n_op = len(p)
@@ -328,10 +289,9 @@ class JobShopModel(OptimizationModel[JobShopInstance, JobShopSolution, JobShopOp
             return
         a, b = pairs[:, 0], pairs[:, 1]
         self._order = builder.add_vars("order", len(pairs), vtype=VarType.BINARY)
-        m_ab = ub[a] + p[a] - lb[b]  # tightest valid M when b goes first (y = 0)
-        m_ba = ub[b] + p[b] - lb[a]  # ... when a goes first (y = 1)
+        m_ab = ub[a] + p[a] - lb[b]
+        m_ba = ub[b] + p[b] - lb[a]
         k = np.arange(len(pairs))
-        # y = 1 (a before b):  s_a - s_b + M_ab * y <= M_ab - p_a
         s1 = sp.csr_array(
             (np.r_[np.ones(len(k)), -np.ones(len(k))], (np.r_[k, k], np.r_[a, b])),
             shape=(len(k), n_op),
@@ -351,6 +311,7 @@ class JobShopModel(OptimizationModel[JobShopInstance, JobShopSolution, JobShopOp
         )
 
     def _build_time_indexed(self, builder: ModelBuilder) -> None:
+        """Build the time-indexed scheduling formulation."""
         inst = self.data
         if not np.allclose(inst.p, np.round(inst.p)):
             raise ValueError("time-indexed formulation needs integer processing times")
@@ -450,6 +411,7 @@ class JobShopModel(OptimizationModel[JobShopInstance, JobShopSolution, JobShopOp
         }
 
     def _extract(self, raw: RawSolution) -> JobShopSolution:
+        """Recover the problem solution from solver values."""
         assert raw.x is not None
         assert raw.objective is not None
         inst = self.data
@@ -462,7 +424,7 @@ class JobShopModel(OptimizationModel[JobShopInstance, JobShopSolution, JobShopOp
             starts = flat.reshape(inst.n_jobs, inst.n_ops)
         starts = np.where(np.abs(starts - np.round(starts)) < 1e-6, np.round(starts), starts)
         raw_issues = schedule_violations(inst, starts)
-        starts = left_shift(inst, starts)  # canonical semi-active form; repairs tiny overlaps
+        starts = left_shift(inst, starts)
         makespan = float((starts + inst.durations).max())
         return JobShopSolution(
             starts=starts,

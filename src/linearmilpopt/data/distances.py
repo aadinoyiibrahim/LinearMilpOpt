@@ -12,12 +12,12 @@ import numpy as np
 from linearmilpopt.core.ir import FloatArray
 from linearmilpopt.data.download import USER_AGENT, DownloadError, cache_dir
 
-EARTH_RADIUS_KM = 6371.0088  # IUGG mean radius
+EARTH_RADIUS_KM = 6371.0088
 OSRM_URL = "https://router.project-osrm.org"
 
 
 def haversine_matrix(a: FloatArray, b: FloatArray) -> FloatArray:
-    """Great-circle distances in km between rows of ``a`` and ``b`` (``[lat, lon]`` degrees)."""
+    """Compute pairwise great-circle distances in kilometres."""
     lat1, lon1 = np.radians(a[:, 0])[:, None], np.radians(a[:, 1])[:, None]
     lat2, lon2 = np.radians(b[:, 0])[None, :], np.radians(b[:, 1])[None, :]
     h = (
@@ -28,6 +28,7 @@ def haversine_matrix(a: FloatArray, b: FloatArray) -> FloatArray:
 
 
 def _http_get_json(url: str, timeout: float) -> Any:
+    """Fetch and decode a JSON response."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.load(response)
@@ -36,15 +37,7 @@ def _http_get_json(url: str, timeout: float) -> Any:
 def road_distance_matrix(
     a: FloatArray, b: FloatArray, *, base_url: str = OSRM_URL, timeout: float = 30.0
 ) -> FloatArray:
-    """Driving distances in km from the OSRM ``table`` service (OpenStreetMap data, ODbL).
-
-    One request covers the full matrix; results are cached on disk keyed by the
-    coordinates, so the public demo server is hit at most once per instance.
-    Please respect its usage policy, or point ``base_url`` at your own OSRM.
-
-    Raises:
-        DownloadError: On network failure or if some pair is unreachable by road.
-    """
+    """Fetch road distances from OSRM using OpenStreetMap data (ODbL)."""
     coords = np.vstack([a, b])
     key = hashlib.sha256(np.round(coords, 5).tobytes() + base_url.encode()).hexdigest()[:16]
     cache = cache_dir() / f"osrm_{key}_{len(a)}x{len(b)}.npy"

@@ -1,18 +1,4 @@
-r"""Capacitated vehicle routing problem (MILP).
-
-Customers :math:`1..n-1` with demands :math:`d_i` are served from depot
-:math:`0` by at most :math:`K` vehicles of capacity :math:`Q`.
-
-* **Two-index** (Laporte-Nobert): integer :math:`x_e` per edge, :math:`x_{0j}
-  \in \{0,1,2\}` (2 = out-and-back route), degree 2 at customers, and the
-  *rounded capacity inequalities*
-  :math:`x(\delta(S)) \ge 2 \lceil d(S) / Q \rceil` added lazily. On integer
-  points, the customer sets of the connected components (after removing the
-  depot) are exactly the routes and subtours, so this separation is exact; on
-  fractional points it is a standard heuristic.
-* **MTZ load**: directed arcs and load variables
-  :math:`u_i - u_j + Q x_{ij} \le Q - d_j` - compact but weak.
-"""
+"""Capacitated vehicle routing problem (MILP)."""
 
 from __future__ import annotations
 
@@ -56,6 +42,7 @@ class CVRPInstance:
     region: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate the instance data."""
         n = len(self.names)
         if n < 2:
             raise ValueError("need a depot and at least one customer")
@@ -95,7 +82,7 @@ class CVRPInstance:
         reference: float | None = None,
         routes: Sequence[Sequence[int]] | None = None,
     ) -> CVRPInstance:
-        """Wrap a CVRPLIB problem; nodes are permuted so the depot comes first."""
+        """Convert a CVRPLIB instance to depot-first node order."""
         if problem.demand is None or problem.capacity is None or problem.depot is None:
             raise ValueError(f"{problem.name} is not a CVRP instance")
         n, depot = problem.dimension, problem.depot
@@ -118,7 +105,7 @@ class CVRPInstance:
     def random(
         cls, n_customers: int, *, seed: int = 0, capacity: float = 100.0, spare_vehicles: int = 1
     ) -> CVRPInstance:
-        """Depot at the centre of a 100 x 100 square; integer demands 1..30."""
+        """Generate random customer demands around a central depot."""
         rng = np.random.default_rng(seed)
         pts = np.vstack([[50.0, 50.0], rng.random((n_customers, 2)) * 100])
         demand = np.r_[0.0, rng.integers(1, 31, n_customers).astype(np.float64)]
@@ -138,7 +125,7 @@ class CVRPInstance:
         vehicles: int,
         people_per_unit: float = 25_000.0,
     ) -> CVRPInstance:
-        """Deliveries from one city to the others; demand = population / ``people_per_unit``."""
+        """Build delivery routes with demand proportional to population."""
         names = [c.name for c in cities]
         if depot not in names:
             raise ValueError(f"depot {depot!r} is not among the selected cities")
@@ -189,15 +176,18 @@ class CVRPModel(OptimizationModel[CVRPInstance, CVRPSolution, CVRPOptions]):
     _load: VarBlock | None
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Index the edges of the vehicle routing network."""
         super().__init__(*args, **kwargs)
         self.edge_index = EdgeIndex(self.data.n)
 
     def _depot_bounds(self) -> tuple[float, float]:
+        """Compute the minimum and maximum fleet sizes."""
         k_max = float(self.data.vehicles)
         k_min = k_max if self.options.fleet == "exact" else float(self.data.min_vehicles)
         return k_min, k_max
 
     def _build(self, builder: ModelBuilder) -> None:
+        """Construct the model variables and constraints."""
         inst, n = self.data, self.data.n
         k_min, k_max = self._depot_bounds()
         self._load = None
@@ -245,12 +235,7 @@ class CVRPModel(OptimizationModel[CVRPInstance, CVRPSolution, CVRPOptions]):
     THRESHOLDS = (EPS, 0.25, 0.5, 0.75)
 
     def separate(self, x: FloatArray) -> list[Cut]:
-        """Violated rounded capacity inequalities on customer components.
-
-        Exact for integer points. For fractional points the components of the
-        customer graph are taken at several support thresholds - a cheap,
-        standard heuristic (exact RCI separation is NP-hard).
-        """
+        """Violated rounded capacity inequalities on customer components."""
         e, inst, n = self.edge_index, self.data, self.data.n
         values = x[self._x.slice]
         w = e.to_matrix(values)[1:, 1:]
@@ -317,6 +302,7 @@ class CVRPModel(OptimizationModel[CVRPInstance, CVRPSolution, CVRPOptions]):
         }
 
     def _routes(self, values: FloatArray) -> list[list[int]]:
+        """Recover vehicle routes from selected edges."""
         n = self.data.n
         if self.options.formulation == "two_index":
             mult = np.rint(self.edge_index.to_matrix(values)).astype(np.int64)
@@ -352,6 +338,7 @@ class CVRPModel(OptimizationModel[CVRPInstance, CVRPSolution, CVRPOptions]):
         return routes
 
     def _extract(self, raw: RawSolution) -> CVRPSolution:
+        """Recover the problem solution from solver values."""
         assert raw.x is not None
         assert raw.objective is not None
         routes = self._routes(raw.x[self._x.slice])

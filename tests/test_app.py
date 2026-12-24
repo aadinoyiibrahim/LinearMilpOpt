@@ -16,7 +16,6 @@ from .conftest import CONFIG_DIR, INSTALLED
 pytest.importorskip("pandas")
 
 
-# ------------------------------------------------------------------- logic
 def test_every_problem_has_presets_and_instances() -> None:
     for kind in ProblemKind:
         assert logic.presets(kind, CONFIG_DIR), kind
@@ -108,7 +107,6 @@ def test_licence_warning() -> None:
     assert logic.licence_warning(big, "highs") is None
 
 
-# -------------------------------------------------------------------- page
 APP = Path(__file__).resolve().parents[1] / "src" / "linearmilpopt" / "app" / "main.py"
 
 
@@ -143,8 +141,8 @@ def test_page_compare_variants_and_switching(app) -> None:  # type: ignore[no-un
     app.button(key="compare").click().run()
     app.button(key="variants").click().run()
     assert not app.exception
-    assert len(app.dataframe) >= 4  # 2 structure tables + comparison + formulations
-    app.selectbox(key="kind").set_value("cvrp").run()  # the job-shop result must not leak
+    assert len(app.dataframe) >= 4
+    app.selectbox(key="kind").set_value("cvrp").run()
     assert not app.exception
     assert any("press **Solve**" in i.value for i in app.info)
 

@@ -20,6 +20,7 @@ NODE, DEPOT = 1, 0
 
 
 def _coords(xy: FloatArray | None, n: int) -> FloatArray:
+    """Use supplied coordinates or arrange nodes on a circle."""
     if xy is not None:
         return xy
     angle = np.linspace(0, 2 * np.pi, n, endpoint=False)
@@ -32,6 +33,7 @@ def _trace(geographic: bool) -> Any:
 
 
 def _xy(points: FloatArray, geographic: bool) -> dict[str, FloatArray]:
+    """Map coordinates to Plotly trace fields."""
     if geographic:
         return {"lat": points[:, 0], "lon": points[:, 1]}
     return {"x": points[:, 0], "y": points[:, 1]}
@@ -48,6 +50,7 @@ def _network_coords(inst: TSPInstance | CVRPInstance) -> tuple[FloatArray, bool]
 def _frame(
     fig: go.Figure, inst: TSPInstance | CVRPInstance, dark: bool, height: int = 620
 ) -> go.Figure:
+    """Configure the route map projection or Cartesian axes."""
     if inst.geographic and inst.region == "DE":
         assert inst.coords is not None
         maps.germany(fig, dark)
@@ -71,7 +74,7 @@ def _segments(points: FloatArray, edges: Sequence[tuple[int, int]]) -> FloatArra
 
 
 def tour_map(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) -> go.Figure:
-    """The optimal tour; hover a city for its position in the tour."""
+    """Plot the tour with visit positions on hover."""
     p = palette(dark)
     pts, geo = _network_coords(inst)
     closed = np.array([*sol.tour, sol.tour[0]])
@@ -113,11 +116,7 @@ def tour_map(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) -> go.F
 
 
 def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) -> go.Figure:
-    """Replay the integer candidates the separator rejected, ending with the tour.
-
-    Each frame shows one candidate of the lazy-constraint loop; its subtours are
-    what the next cuts eliminate. Use the slider or press play.
-    """
+    """Replay the integer candidates the separator rejected, ending with the tour."""
     p = palette(dark)
     pts, geo = _network_coords(inst)
     frames_src = [f for f in sol.history if f.n_subtours > 1][:60]
@@ -126,6 +125,7 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
     trace = _trace(geo)
 
     def edge_trace(edges: Sequence[tuple[int, int]]) -> go.Scatter | go.Scattergeo:
+        """Draw the edges of a tour candidate."""
         return trace(
             **_xy(_segments(pts, edges), geo),
             mode="lines",
@@ -148,6 +148,7 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
     )
 
     def label(k: int, n_sub: int) -> str:
+        """Format the label for a subtour replay step."""
         if k == len(steps) - 1:
             return "optimal tour"
         return f"candidate {k + 1}: {n_sub} subtours"
@@ -217,7 +218,6 @@ def subtour_history(inst: TSPInstance, sol: TSPSolution, *, dark: bool = False) 
     return _frame(fig, inst, dark, height=660)
 
 
-# Pixel offsets keep the warehouse legible at every zoom level.
 _DEPOT_PIN = "M 0,0 C -3,4 -12,12 -12,19 C -12,35 12,35 12,19 C 12,12 3,4 0,0 Z"
 _WAREHOUSE = (
     "M -7,15 L -7,21 L 0,24 L 7,21 L 7,15 L 5,15 L 5,20 L -5,20 L -5,15 Z "
@@ -287,8 +287,6 @@ def route_map(inst: CVRPInstance, sol: CVRPSolution, *, dark: bool = False) -> g
         )
     )
     _frame(fig, inst, dark)
-    # All dashboard instances use Cartesian axes, including projected German
-    # cities. Standalone Scattergeo plots only support native markers.
     if not geo:
         add_icon = partial(
             fig.add_shape,

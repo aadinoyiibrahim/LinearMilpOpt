@@ -1,17 +1,4 @@
-r"""LP duality checks: an independent certificate of optimality.
-
-For a primal-dual pair :math:`(x^*, y^*)` with reduced costs
-:math:`z = c - A^\top y`, the Lagrangian dual objective is
-
-.. math::
-
-    g(y) = c_0 + b^\top y + \sum_j z_j \cdot
-        \begin{cases} \ell_j & z_j > 0 \\ u_j & z_j < 0 \end{cases}
-    \qquad (\text{minimisation; bounds swap for maximisation}).
-
-Strong duality says :math:`g(y^*) = c^\top x^* + c_0`. Checking it, plus the
-sign conditions on :math:`y`, verifies a solver's answer without trusting it.
-"""
+"""LP duality checks: an independent certificate of optimality."""
 
 from __future__ import annotations
 
@@ -21,7 +8,7 @@ from linearmilpopt.core.ir import FloatArray, LinearModel, ObjSense, Sense
 
 
 def dual_objective(model: LinearModel, y: FloatArray, tol: float = 1e-9) -> float:
-    """Lagrangian dual objective ``g(y)``; ``-inf``/``+inf`` if ``y`` is dual infeasible."""
+    """Evaluate the Lagrangian dual objective."""
     z = model.c - model.A.T @ y
     minimise = model.sense is ObjSense.MINIMIZE
     at_lower = z > tol if minimise else z < -tol

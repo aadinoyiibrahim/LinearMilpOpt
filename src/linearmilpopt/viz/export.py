@@ -28,7 +28,6 @@ def chart_config(fig: go.Figure, filetype: str = "png") -> dict[str, Any]:
     }
 
 
-# Keep the current zoom, visible traces and replay frame when saving.
 REPORT_ACTIONS = """
 <script>
 document.addEventListener("click", async event => {

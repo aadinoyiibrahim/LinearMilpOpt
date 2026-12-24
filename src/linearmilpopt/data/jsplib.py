@@ -1,16 +1,4 @@
-"""Job-shop benchmark instances (JSPLIB, OR-Library).
-
-Standard format (JSPLIB ``instances/<name>``; ``#`` lines are comments)::
-
-    n m
-    machine time machine time ...     (one line per job, operations in order)
-
-Machines are 0-based. OR-Library's ``jobshop1.txt`` holds many instances in the
-same format, each introduced by an ``instance <name>`` line.
-
-Optimal makespans (or lower/upper bounds for open instances) come from JSPLIB's
-``instances.json`` - a source file, not hand-typed numbers.
-"""
+"""Job-shop benchmark instances (JSPLIB, OR-Library)."""
 
 from __future__ import annotations
 
@@ -35,8 +23,8 @@ class JobShopData:
     """Routing (machine per operation) and processing times of each job."""
 
     name: str
-    machines: npt.NDArray[np.int64]  # (n_jobs, n_ops)
-    durations: FloatArray  # (n_jobs, n_ops)
+    machines: npt.NDArray[np.int64]
+    durations: FloatArray
 
 
 @dataclass(frozen=True)
@@ -49,15 +37,12 @@ class Reference:
 
 
 def _numbers(lines: list[str]) -> list[int]:
+    """Parse benchmark integers from text lines."""
     return [int(tok) for line in lines for tok in line.split()]
 
 
 def parse_jsp(text: str, name: str = "jsp") -> JobShopData:
-    """Parse one instance in the standard format.
-
-    Raises:
-        ValueError: If the numbers do not match ``n m`` and ``n`` rows of ``m`` pairs.
-    """
+    """Parse one instance in the standard format."""
     lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     if not lines:
         raise ValueError(f"{name}: empty instance")
@@ -88,6 +73,7 @@ def fixture_dir() -> Path:
 
 
 def _metadata() -> list[dict[str, object]]:
+    """Load job-shop benchmark metadata."""
     local = fixture_dir() / META_FILE
     path = local if local.exists() else fetch(JSPLIB_URL + META_FILE, "jsplib_instances.json")
     data: list[dict[str, object]] = json.loads(path.read_text(encoding="utf-8"))
@@ -122,7 +108,7 @@ def load_jsp(name: str) -> tuple[JobShopData, Reference | None]:
 def snapshot(
     names: list[str], target: Path | None = None, *, orlib_file: Path | None = None
 ) -> list[Path]:
-    """Store instances (+ ``instances.json``) from JSPLIB, or from a local ``jobshop1.txt``."""
+    """Save benchmark instances from JSPLIB or a local OR-Library file."""
     target = target or fixture_dir()
     target.mkdir(parents=True, exist_ok=True)
     written = []

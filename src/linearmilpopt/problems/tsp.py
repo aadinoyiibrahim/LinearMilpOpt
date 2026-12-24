@@ -1,17 +1,4 @@
-r"""Symmetric travelling salesman problem (MILP) in three formulations.
-
-* **DFJ** (Dantzig-Fulkerson-Johnson, 1954): one binary per edge, degree 2 at
-  every node, and the exponentially many subtour-elimination constraints
-  :math:`x(\delta(S)) \ge 2` added *lazily* when a candidate solution violates
-  one. Separation is exact: connected components for integer points, a
-  Stoer-Wagner minimum cut for fractional points. Its LP relaxation is the
-  Held-Karp bound, typically within ~1 % of the optimum.
-* **MTZ** (Miller-Tucker-Zemlin, 1960): arcs plus order variables
-  :math:`u_i - u_j + (n-1) x_{ij} \le n-2`. Polynomial size, very weak LP.
-* **SCF** (single-commodity flow, Gavish-Graves 1978): the depot ships
-  :math:`n-1` units, every other city consumes one; flow only on used arcs.
-  Polynomial size, LP between MTZ and DFJ.
-"""
+"""Symmetric travelling salesman problem (MILP) in three formulations."""
 
 from __future__ import annotations
 
@@ -59,6 +46,7 @@ class TSPInstance:
     region: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate the instance data."""
         n = len(self.names)
         if n < 3:
             raise ValueError("a TSP needs at least 3 cities")
@@ -102,7 +90,7 @@ class TSPInstance:
 
     @classmethod
     def from_cities(cls, cities: Sequence[City], *, region: str | None = None) -> TSPInstance:
-        """Round trip through German cities; distances in whole km (great circle)."""
+        """Build a tour instance using rounded great-circle distances."""
         xy = np.array([[c.lat, c.lon] for c in cities])
         dist = np.floor(haversine_matrix(xy, xy) + 0.5)
         return cls(
@@ -117,7 +105,7 @@ class TSPOptions(BaseModel):
 
     formulation: Literal["dfj", "mtz", "scf"] = "dfj"
     warm_start: Literal["two_opt", "none"] = "two_opt"
-    root_cuts: bool = True  # fractional subtour cuts at the root (Gurobi user cuts)
+    root_cuts: bool = True
 
 
 @dataclass(frozen=True)
@@ -185,11 +173,13 @@ class TSPModel(OptimizationModel[TSPInstance, TSPSolution, TSPOptions]):
     _aux: VarBlock | None
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """Index tour edges and initialise subtour history."""
         super().__init__(*args, **kwargs)
         self.edge_index = EdgeIndex(self.data.n)
         self.history: list[SubtourFrame] = []
 
     def _build(self, builder: ModelBuilder) -> None:
+        """Construct the model variables and constraints."""
         n, d = self.data.n, self.data.dist
         self._aux = None
         if self.options.formulation == "dfj":
@@ -198,7 +188,7 @@ class TSPModel(OptimizationModel[TSPInstance, TSPSolution, TSPOptions]):
             builder.add_constrs("degree", [(self._x, e.incidence())], Sense.EQ, 2.0)
             return
 
-        ub = 1.0 - np.eye(n)  # no self-loops
+        ub = 1.0 - np.eye(n)
         self._x = builder.add_vars("arc", (n, n), ub=ub, vtype=VarType.BINARY, obj=d)
         builder.add_constrs("leave", [(self._x, sum_over((n, n), axis=1))], Sense.EQ, 1.0)
         builder.add_constrs("enter", [(self._x, sum_over((n, n), axis=0))], Sense.EQ, 1.0)
@@ -218,7 +208,7 @@ class TSPModel(OptimizationModel[TSPInstance, TSPSolution, TSPOptions]):
                 shape=(len(i), n),
             )
             builder.add_constrs("mtz", [(self._x, arc), (self._aux, order)], Sense.LE, n - 2.0)
-        else:  # scf
+        else:
             self._aux = builder.add_vars("flow", (n, n), ub=(n - 1.0) * ub)
             inflow, outflow = sum_over((n, n), axis=0), sum_over((n, n), axis=1)
             supply = np.r_[-(n - 1.0), np.ones(n - 1)]
@@ -241,7 +231,7 @@ class TSPModel(OptimizationModel[TSPInstance, TSPSolution, TSPOptions]):
             self.history.append(SubtourFrame(edges, len(comps)))
         sets: list[IntArray] = []
         if len(comps) > 1:
-            sets = comps if len(comps) > 2 else comps[:1]  # S and its complement give one cut
+            sets = comps if len(comps) > 2 else comps[:1]
         elif not integral:
             seen: set[frozenset[int]] = set()
             for value, side in min_cut_phases(w):
@@ -309,6 +299,7 @@ class TSPModel(OptimizationModel[TSPInstance, TSPSolution, TSPOptions]):
         }
 
     def _extract(self, raw: RawSolution) -> TSPSolution:
+        """Recover the problem solution from solver values."""
         assert raw.x is not None
         assert raw.objective is not None
         n = self.data.n

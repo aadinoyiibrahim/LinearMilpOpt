@@ -1,8 +1,4 @@
-"""Render the German transport preset with Plotly and headless Chrome.
-
-Run from the repository root with
-``uv run --extra app --extra highs --with playwright python scripts/make_readme_gif.py``.
-"""
+"""Render the German transport preset with Plotly and headless Chrome."""
 
 from __future__ import annotations
 

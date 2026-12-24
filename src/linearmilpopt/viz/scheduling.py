@@ -9,15 +9,16 @@ from linearmilpopt.problems.jobshop import JobShopInstance, JobShopSolution
 from linearmilpopt.viz.mip import mip_progress
 from linearmilpopt.viz.theme import Palette, palette, template
 
-MAX_JOB_COLOURS = 7  # categorical slots validated for adjacent marks
+MAX_JOB_COLOURS = 7
 
 
 def _job_colour(p: Palette, j: int, n_jobs: int) -> str:
-    """Fixed-order categorical hue per job; beyond 7 jobs one hue plus labels."""
+    """Choose a consistent colour for each job."""
     return p.categorical[j] if n_jobs <= MAX_JOB_COLOURS else p.categorical[0]
 
 
 def _gantt(inst: JobShopInstance, sol: JobShopSolution, *, by: str, dark: bool) -> go.Figure:
+    """Draw a schedule grouped by machine or job."""
     p = palette(dark)
     s, dur, mu = sol.starts.ravel(), inst.p, inst.mu
     critical = set(sol.critical)
@@ -40,7 +41,7 @@ def _gantt(inst: JobShopInstance, sol: JobShopSolution, *, by: str, dark: bool) 
                 orientation="h",
                 name=f"job {j + 1}",
                 legendgroup=f"job {j + 1}",
-                showlegend=False,  # a clean swatch is added below
+                showlegend=False,
                 marker={
                     "color": _job_colour(p, j, inst.n_jobs),
                     "line": {
@@ -104,7 +105,7 @@ def _gantt(inst: JobShopInstance, sol: JobShopSolution, *, by: str, dark: bool) 
         template=template(dark),
         title=title,
         barmode="overlay",
-        uniformtext={"minsize": 9, "mode": "hide"},  # hide labels that do not fit
+        uniformtext={"minsize": 9, "mode": "hide"},
         bargap=0.25,
         xaxis={"title": "time", "range": [0, sol.makespan * 1.06], "rangemode": "tozero"},
         yaxis={
@@ -122,12 +123,12 @@ def _gantt(inst: JobShopInstance, sol: JobShopSolution, *, by: str, dark: bool) 
 def gantt_by_machine(
     inst: JobShopInstance, sol: JobShopSolution, *, dark: bool = False
 ) -> go.Figure:
-    """One row per machine; bars coloured and labelled by job."""
+    """Group scheduled operations by machine and colour them by job."""
     return _gantt(inst, sol, by="machine", dark=dark)
 
 
 def gantt_by_job(inst: JobShopInstance, sol: JobShopSolution, *, dark: bool = False) -> go.Figure:
-    """One row per job; bars labelled by machine (gaps = waiting time)."""
+    """Group scheduled operations by job and label each machine."""
     return _gantt(inst, sol, by="job", dark=dark)
 
 

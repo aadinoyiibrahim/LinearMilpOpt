@@ -1,10 +1,4 @@
-r"""Formulation studies: compare model variants on the same instance.
-
-For a minimisation MIP with optimum :math:`z^*` and LP-relaxation value
-:math:`z_{LP}`, the **root gap** :math:`(z^* - z_{LP}) / |z^*|` measures how tight
-a formulation is. Tighter formulations usually mean smaller search trees, which
-is the classic argument for "strong" over "weak" (aggregated) constraints.
-"""
+"""Formulation studies: compare model variants on the same instance."""
 
 from __future__ import annotations
 
@@ -64,15 +58,7 @@ def run_variants(
     *,
     on_phase: Callable[[str], object] | None = None,
 ) -> list[VariantResult]:
-    """Solve the LP relaxation and the MIP for every variant of ``model``.
-
-    Args:
-        model: Any model; its data are reused, options are overridden per variant.
-        settings: Solver settings applied to every solve.
-        backend: Backend instance or name (defaults to ``settings.backend``).
-        variants: Option overrides by name; defaults to ``type(model).variants()``.
-        on_phase: Optional notification before each LP or MIP solve.
-    """
+    """Solve the LP relaxation and the MIP for every variant of ``model``."""
     from linearmilpopt.core.config import BackendName
     from linearmilpopt.solvers import SolverBackend, create_backend
 

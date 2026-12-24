@@ -23,8 +23,8 @@ def _fake_installed(monkeypatch: pytest.MonkeyPatch, installed: set[BackendName]
 @pytest.mark.parametrize(
     ("installed", "expected"),
     [
-        ({BackendName.GUROBI, BackendName.HIGHS}, BackendName.GUROBI),  # Gurobi preferred
-        ({BackendName.HIGHS}, BackendName.HIGHS),  # graceful fallback
+        ({BackendName.GUROBI, BackendName.HIGHS}, BackendName.GUROBI),
+        ({BackendName.HIGHS}, BackendName.HIGHS),
         ({BackendName.GUROBI}, BackendName.GUROBI),
     ],
 )

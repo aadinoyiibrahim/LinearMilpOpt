@@ -1,18 +1,4 @@
-"""OR-Library capacitated warehouse location instances (Beasley, 1990).
-
-File format (whitespace separated, line breaks are not significant)::
-
-    m n
-    capacity_1 fixed_cost_1
-    ...                                  (m lines)
-    demand_1
-    cost_11 cost_21 ... cost_m1          (n blocks: demand, then m costs)
-    ...
-
-``cost_ij`` is the cost of serving the **whole** demand of customer ``j`` from
-warehouse ``i``; demand may be split across warehouses. Known optimal values
-are published in ``capopt.txt``.
-"""
+"""OR-Library capacitated warehouse location instances (Beasley, 1990)."""
 
 from __future__ import annotations
 
@@ -64,11 +50,7 @@ class CapData:
 
 
 def parse_cap(text: str, name: str = "cap") -> CapData:
-    """Parse the text of a ``cap*`` file.
-
-    Raises:
-        ValueError: If the content does not match the format.
-    """
+    """Parse the text of a ``cap*`` file."""
     try:
         tokens = [float(t) for t in text.split()]
     except ValueError as exc:
@@ -104,6 +86,7 @@ def fixture_dir() -> Path:
 
 
 def _read(filename: str) -> str:
+    """Read an OR-Library data file."""
     local = fixture_dir() / filename
     path = local if local.exists() else fetch(BASE_URL + filename)
     return path.read_text(encoding="ascii", errors="strict")
@@ -129,7 +112,7 @@ def snapshot(names: tuple[str, ...] | list[str], target: Path | None = None) -> 
     for filename in (*[f"{n}.txt" for n in names], OPT_FILE):
         text = fetch(BASE_URL + filename).read_text(encoding="ascii")
         if filename != OPT_FILE:
-            parse_cap(text, filename)  # refuse to snapshot a malformed file
+            parse_cap(text, filename)
         (target / filename).write_text(text, encoding="ascii")
         written.append(target / filename)
     return written

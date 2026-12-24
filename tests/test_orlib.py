@@ -7,7 +7,6 @@ import pytest
 
 from linearmilpopt.data import orlib
 
-# m=2 warehouses, n=3 customers; line breaks deliberately irregular.
 MINI = """ 2 3
  10 100.5
  20 200.0
@@ -25,7 +24,6 @@ def test_parse_cap_shapes_and_orientation() -> None:
     np.testing.assert_array_equal(data.capacity, [10, 20])
     np.testing.assert_array_equal(data.fixed_cost, [100.5, 200.0])
     np.testing.assert_array_equal(data.demand, [4, 5, 6])
-    # cost[i, j]: rows are warehouses, columns customers
     np.testing.assert_array_equal(data.cost, [[1, 3, 7], [2, 4, 8]])
 
 

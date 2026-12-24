@@ -29,10 +29,10 @@ def test_clarke_wright_is_feasible(n: int, seed: int, cap: float) -> None:
     assert sorted(v for r in routes for v in r) == list(range(1, n + 1))
     assert all(inst.demand[r].sum() <= cap + 1e-9 for r in routes)
     singletons = sum(inst.route_cost([v]) for v in range(1, n + 1))
-    assert sum(inst.route_cost(r) for r in routes) <= singletons + 1e-9  # savings never hurt
+    assert sum(inst.route_cost(r) for r in routes) <= singletons + 1e-9
 
 
 def test_two_opt_untangles_a_crossing() -> None:
-    pts = np.array([[0, 0], [1, 1], [1, 0], [0, 1]], dtype=float)  # 0-1-2-3 crosses itself
+    pts = np.array([[0, 0], [1, 1], [1, 0], [0, 1]], dtype=float)
     d = np.linalg.norm(pts[:, None] - pts[None], axis=2)
     assert tour_length(d, two_opt(d, [0, 1, 2, 3])) == 4.0

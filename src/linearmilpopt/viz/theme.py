@@ -1,11 +1,4 @@
-"""One visual system for every figure: palette, typography and Plotly templates.
-
-Colours follow a CVD-validated categorical order (slots are assigned in fixed
-order, never cycled), a single-hue sequential ramp for magnitudes, and recessive
-chrome (hairline grids, muted axes) so the data carries the ink. Both a light
-and a dark template are provided; dark steps are chosen for the dark surface,
-not inverted.
-"""
+"""One visual system for every figure: palette, typography and Plotly templates."""
 
 from __future__ import annotations
 
@@ -76,6 +69,7 @@ def palette(dark: bool = False) -> Palette:
 
 
 def _template(p: Palette) -> go.layout.Template:
+    """Build a Plotly template from the colour palette."""
     axis = {
         "gridcolor": p.grid,
         "gridwidth": 1,

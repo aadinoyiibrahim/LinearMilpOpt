@@ -22,14 +22,14 @@ def test_parse_geonames_keeps_only_populated_places_of_country() -> None:
     lines = [
         _row(1, "Smallville", "P", "PPL", "DE", 20_000),
         _row(2, "Capital", "P", "PPLC", "DE", 3_000_000),
-        _row(3, "Capital-Ost", "P", "PPLX", "DE", 400_000),  # city section -> dropped
-        _row(4, "Elsewhere", "P", "PPL", "AT", 90_000),  # other country -> dropped
-        _row(5, "Old Town", "P", "PPLH", "DE", 50_000),  # historical -> dropped
-        _row(6, "Mountain", "T", "MT", "DE", 0),  # not a place -> dropped
+        _row(3, "Capital-Ost", "P", "PPLX", "DE", 400_000),
+        _row(4, "Elsewhere", "P", "PPL", "AT", 90_000),
+        _row(5, "Old Town", "P", "PPLH", "DE", 50_000),
+        _row(6, "Mountain", "T", "MT", "DE", 0),
         "malformed\tline\n",
     ]
     cities = geonames.parse_geonames(lines, "DE")
-    assert [c.name for c in cities] == ["Capital", "Smallville"]  # largest first
+    assert [c.name for c in cities] == ["Capital", "Smallville"]
     assert cities[0].population == 3_000_000 and cities[0].lat == 51.0
 
 
@@ -55,7 +55,7 @@ def test_fetch_caches_and_verifies_checksum(tmp_path: Path) -> None:
     digest = hashlib.sha256(b"hello").hexdigest()
     first = fetch(src.as_uri(), "payload.txt", sha256=digest)
     assert first.read_bytes() == b"hello" and first.parent == download.cache_dir()
-    src.write_bytes(b"changed")  # cached copy is reused
+    src.write_bytes(b"changed")
     assert fetch(src.as_uri(), "payload.txt", sha256=digest).read_bytes() == b"hello"
 
 
@@ -77,7 +77,7 @@ def test_haversine_berlin_munich() -> None:
     berlin, munich = np.array([[52.5200, 13.4050]]), np.array([[48.1372, 11.5756]])
     d = distances.haversine_matrix(berlin, munich)
     assert d.shape == (1, 1)
-    assert d[0, 0] == pytest.approx(504, abs=3)  # great-circle distance, km
+    assert d[0, 0] == pytest.approx(504, abs=3)
     assert distances.haversine_matrix(berlin, berlin)[0, 0] == pytest.approx(0.0, abs=1e-9)
 
 
@@ -94,9 +94,9 @@ def test_road_distances_parse_and_cache(monkeypatch: pytest.MonkeyPatch) -> None
     km = distances.road_distance_matrix(a, b)
     np.testing.assert_allclose(km, [[585.0, 290.0]])
     assert "sources=0&destinations=1;2" in calls[0]
-    assert "13.40500,52.52000" in calls[0]  # OSRM expects lon,lat
+    assert "13.40500,52.52000" in calls[0]
     distances.road_distance_matrix(a, b)
-    assert len(calls) == 1  # second call served from cache
+    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(

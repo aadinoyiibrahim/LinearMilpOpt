@@ -65,10 +65,10 @@ def test_separation_on_integer_points() -> None:
     lm = model.build()
     e = model.edge_index
     x = np.zeros(lm.num_vars)
-    for a, b in [(0, 1), (1, 2), (0, 2), (3, 4), (4, 5), (3, 5)]:  # two triangles
+    for a, b in [(0, 1), (1, 2), (0, 2), (3, 4), (4, 5), (3, 5)]:
         x[e.id(a, b)] = 1
     cuts = model.separate(x)
-    assert len(cuts) == 1  # S and its complement give the same cut
+    assert len(cuts) == 1
     assert cuts[0].violation(x) == pytest.approx(2.0)
     assert model.history[-1].n_subtours == 2
     tour = np.zeros(lm.num_vars)
@@ -83,7 +83,7 @@ def test_separation_on_fractional_points_uses_min_cut() -> None:
     x = np.zeros(model.build().num_vars)
     for a, b in [(0, 1), (1, 2), (0, 2), (3, 4), (4, 5), (3, 5)]:
         x[e.id(a, b)] = 0.9
-    x[e.id(2, 3)] = x[e.id(0, 5)] = 0.1  # connected, but the cut {0,1,2} has weight 0.2
+    x[e.id(2, 3)] = x[e.id(0, 5)] = 0.1
     cuts = model.separate(x, record=False)
     assert cuts
     assert max(c.violation(x) for c in cuts) == pytest.approx(1.8)
@@ -115,7 +115,7 @@ def test_instance_validation_and_cities() -> None:
         TSPInstance(("a", "b", "c"), asym)
     inst = TSPInstance.from_cities(CITIES)
     assert inst.geographic and inst.unit == "km" and inst.n == 5
-    assert inst.dist[0, 2] == pytest.approx(504, abs=3)  # Berlin-Munich in the toy list
+    assert inst.dist[0, 2] == pytest.approx(504, abs=3)
 
 
 def test_registry_builds_tsp_models() -> None:
@@ -123,7 +123,6 @@ def test_registry_builds_tsp_models() -> None:
     assert isinstance(model, TSPModel) and model.data.n == 25
 
 
-# ---------------------------------------------------------- TSPLIB oracles
 def _has(name: str) -> bool:
     return (tsplib.fixture_dir("tsplib") / f"{name}.tsp").exists()
 

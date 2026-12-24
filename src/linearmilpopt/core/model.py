@@ -13,9 +13,9 @@ from linearmilpopt.core.config import BackendName, ProblemKind, SolverSettings
 from linearmilpopt.core.ir import FloatArray, LinearModel, ModelBuilder, ObjSense
 from linearmilpopt.core.result import LazyOracle, RawSolution
 
-D = TypeVar("D")  # instance data
-S = TypeVar("S")  # typed solution
-O = TypeVar("O", bound=BaseModel)  # noqa: E741 - model options
+D = TypeVar("D")
+S = TypeVar("S")
+O = TypeVar("O", bound=BaseModel)  # noqa: E741
 
 
 @dataclass(frozen=True, eq=False)
@@ -65,17 +65,7 @@ class Result(Generic[S]):
 
 
 class OptimizationModel(ABC, Generic[D, S, O]):
-    """Template for a problem class.
-
-    Subclasses implement three things:
-
-    * :meth:`_build` - declare variables/constraints on a :class:`ModelBuilder`;
-    * :meth:`_extract` - turn the raw vector into a typed, domain-level solution;
-    * :meth:`validate` - re-check feasibility *from the instance data*, so a
-      modelling bug cannot hide behind a solver reporting "optimal".
-
-    Optional hooks: :meth:`lazy_constraints` and :meth:`warm_start`.
-    """
+    """Template for a problem class."""
 
     kind: ClassVar[ProblemKind]
     options_type: ClassVar[type[BaseModel]]
@@ -84,6 +74,7 @@ class OptimizationModel(ABC, Generic[D, S, O]):
     def __init__(
         self, data: D, options: O | Mapping[str, Any] | None = None, *, name: str | None = None
     ) -> None:
+        """Store the instance and validate the model options."""
         self.data = data
         self.options: O = (
             options
@@ -144,13 +135,7 @@ class OptimizationModel(ABC, Generic[D, S, O]):
         settings: SolverSettings | None = None,
         backend: Any = None,
     ) -> Result[S]:
-        """Build, solve, extract and validate.
-
-        Args:
-            settings: Solver settings (defaults if omitted).
-            backend: A :class:`~linearmilpopt.solvers.SolverBackend` instance, a
-                :class:`BackendName`, or ``None`` to use ``settings.backend``.
-        """
+        """Solve the model and collect backend results."""
         from linearmilpopt.solvers import SolverBackend, create_backend
 
         settings = settings or SolverSettings()

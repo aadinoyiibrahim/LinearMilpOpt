@@ -41,7 +41,7 @@ def test_solution_is_feasible(backend: SolverBackend) -> None:
     assert sol is not None
     assert sol.total_cost == pytest.approx(result.raw.objective, rel=1e-7)
     assert sol.open.any()
-    assert result.raw.progress  # both backends record MIP progress
+    assert result.raw.progress
 
 
 @pytest.mark.skipif(len(INSTALLED) < 2, reason="needs both backends")
@@ -64,7 +64,7 @@ def test_strong_relaxation_dominates_weak(backend: SolverBackend, seed: int) -> 
     assert strong.lp_bound >= weak.lp_bound - 1e-6
     best = strong.result.raw.objective
     assert best is not None
-    assert strong.lp_bound <= best + 1e-6  # relaxation is a lower bound
+    assert strong.lp_bound <= best + 1e-6
 
 
 def test_single_sourcing_costs_at_least_as_much(backend: SolverBackend) -> None:
@@ -95,7 +95,6 @@ def test_gurobi_iis_points_at_capacity(gurobi: SolverBackend) -> None:
     assert any(n.startswith("capacity[") for n in iis)
 
 
-# ------------------------------------------------------------------ heuristic
 @pytest.mark.parametrize("single", [False, True])
 @pytest.mark.parametrize("seed", range(5))
 def test_greedy_solution_is_feasible(seed: int, single: bool) -> None:
@@ -113,7 +112,7 @@ def test_greedy_solution_is_feasible(seed: int, single: bool) -> None:
 def test_greedy_fails_gracefully_when_single_sourcing_impossible() -> None:
     data = inst()
     demand = data.demand.copy()
-    demand[0] = data.capacity.max() * 1.01  # no site can host customer 0 alone
+    demand[0] = data.capacity.max() * 1.01
     assert greedy_solution(replace(data, demand=demand), single_sourcing=True) is None
 
 
@@ -137,7 +136,6 @@ def test_validate_detects_tampering() -> None:
     assert any("served" in i for i in issues)
 
 
-# ------------------------------------------------------------------ instances
 def test_instance_validation() -> None:
     data = inst()
     with pytest.raises(ValueError, match="shape"):
@@ -150,7 +148,7 @@ def test_from_cities_capacity_scales_with_population() -> None:
     data = FacilityInstance.from_cities(CITIES, n_candidates=3, capacity_ratio=2.0)
     assert data.shape == (3, 5) and data.geographic
     assert data.capacity.sum() == pytest.approx(2.0 * data.total_demand)
-    assert np.all(np.diff(data.capacity) <= 0)  # candidates sorted by population
+    assert np.all(np.diff(data.capacity) <= 0)
     with pytest.raises(ValueError, match="n_candidates"):
         FacilityInstance.from_cities(CITIES, n_candidates=0)
 
@@ -167,7 +165,6 @@ def test_registry_builds_synthetic_facility() -> None:
     assert model.data.shape == (15, 50)
 
 
-# ---------------------------------------------------------- real benchmarks
 @pytest.mark.skipif(not HAS_CAP41, reason="run `linearmilpopt data orlib-cap` first")
 def test_cap41_matches_published_optimum(backend: SolverBackend) -> None:
     model = registry.model_from_config(load_config(CONFIG_DIR / "facility_cap41.toml"))

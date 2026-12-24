@@ -1,25 +1,4 @@
-r"""Transportation problem / discrete optimal transport (LP).
-
-Given depots :math:`i` with capacity :math:`s_i`, customers :math:`j` with
-demand :math:`d_j` and unit costs :math:`c_{ij}`:
-
-.. math::
-
-    \min_{x \ge 0} \sum_{i,j} c_{ij} x_{ij}
-    \quad\text{s.t.}\quad
-    \sum_j x_{ij} \le s_i \;\; (\text{supply}, \text{dual } u_i \le 0), \qquad
-    \sum_i x_{ij} \ge d_j \;\; (\text{demand}, \text{dual } v_j \ge 0).
-
-With :math:`\sum s = \sum d` and equality constraints this is exactly the
-Kantorovich formulation of discrete optimal transport between the two mass
-distributions.
-
-**Reading the duals.** :math:`v_j` is the marginal cost of delivering one more
-unit to customer :math:`j`; :math:`-u_i` is what one more unit of capacity at
-depot :math:`i` would save. Complementary slackness gives the economic
-interpretation: a route is used only if :math:`c_{ij} = u_i + v_j`, i.e. its
-reduced cost is zero.
-"""
+"""Transportation problem / discrete optimal transport (LP)."""
 
 from __future__ import annotations
 
@@ -42,20 +21,7 @@ TOL = 1e-6
 
 @dataclass(frozen=True, eq=False)
 class TransportInstance:
-    """Immutable transport instance.
-
-    Attributes:
-        sources: Depot names (length ``m``).
-        sinks: Customer names (length ``n``).
-        supply: Capacities, shape ``(m,)``.
-        demand: Demands, shape ``(n,)``.
-        cost: Unit costs, shape ``(m, n)``.
-        source_xy: Coordinates of depots, ``(m, 2)``; ``[lat, lon]`` if ``geographic``.
-        sink_xy: Coordinates of customers, ``(n, 2)``.
-        geographic: Whether coordinates are latitude/longitude.
-        region: Optional country code for regional map layers.
-        cost_unit: Label for the cost unit (e.g. ``"km"``).
-    """
+    """Immutable transport instance."""
 
     sources: tuple[str, ...]
     sinks: tuple[str, ...]
@@ -69,6 +35,7 @@ class TransportInstance:
     region: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate the instance data."""
         m, n = len(self.sources), len(self.sinks)
         checks = {
             "supply": (self.supply.shape, (m,)),
@@ -129,13 +96,7 @@ class TransportInstance:
         region: str | None = None,
         cost: Literal["haversine", "road"] = "haversine",
     ) -> TransportInstance:
-        """Split cities into depots and customers; mass is population (thousands).
-
-        ``n_sources`` depots are drawn at random (reproducibly via ``seed``); the
-        remaining cities are customers with demand = population / 1000. Total
-        depot capacity is ``(1 + slack)`` x total demand, split proportionally to
-        depot population.
-        """
+        """Split cities into depots and customers using population weights."""
         if not 0 < n_sources < len(cities):
             raise ValueError("need 0 < n_sources < number of cities")
         if slack < 0:
@@ -210,6 +171,7 @@ class TransportModel(OptimizationModel[TransportInstance, TransportSolution, Tra
     _demand: ConstrBlock
 
     def _build(self, builder: ModelBuilder) -> None:
+        """Construct the model variables and constraints."""
         inst = self.data
         shape = inst.shape
         self._flow = builder.add_vars("flow", shape, obj=inst.cost)
@@ -222,6 +184,7 @@ class TransportModel(OptimizationModel[TransportInstance, TransportSolution, Tra
         )
 
     def _extract(self, raw: RawSolution) -> TransportSolution:
+        """Recover the problem solution from solver values."""
         assert raw.x is not None
         assert raw.objective is not None
         y, z = raw.duals, raw.reduced_costs

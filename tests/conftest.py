@@ -12,7 +12,6 @@ from linearmilpopt.core.backends import is_available
 from linearmilpopt.core.config import BackendName
 from linearmilpopt.solvers import LicenseLimitError, SolverBackend, create_backend
 
-# CI runs property tests derandomised (reproducible failures); locally they explore.
 settings.register_profile(
     "ci", derandomize=True, deadline=None, suppress_health_check=[HealthCheck.too_slow]
 )
@@ -28,12 +27,7 @@ WriteToml = Callable[..., Path]
 
 @contextmanager
 def full_licence_required() -> Iterator[None]:
-    """Skip (not fail) when a model exceeds the restricted Gurobi licence.
-
-    The ``large`` instances need a full licence; without one Gurobi refuses the
-    model and the test is reported as skipped with the reason. Wrong answers
-    still fail: only the licence error is turned into a skip.
-    """
+    """Skip (not fail) when a model exceeds the restricted Gurobi licence."""
     try:
         yield
     except LicenseLimitError as exc:

@@ -40,13 +40,12 @@ def facility() -> Any:
     return model, result
 
 
-# ------------------------------------------------------------------ transport
 def test_transport_figures(solved: Any) -> None:
     model, result = solved
     figs = tviz.all_figures(model.data, result.solution)
     assert len(figs) == 4
     flow_map = figs[0]
-    assert len(flow_map.data) == len(result.solution.routes()) + 2  # routes + depots + customers
+    assert len(flow_map.data) == len(result.solution.routes()) + 2
 
 
 def test_dark_mode_uses_dark_template(solved: Any) -> None:
@@ -70,14 +69,13 @@ def test_shadow_prices_need_duals(solved: Any) -> None:
         tviz.shadow_prices(model.data, replace(result.solution, demand_duals=None))
 
 
-# ------------------------------------------------------------------- facility
 def test_facility_figures(facility: Any) -> None:
     model, result = facility
     sol = result.solution
     figs = fviz.all_figures(model.data, sol)
-    assert len(figs) == 5  # map, cost, utilisation, progress, assignments
+    assert len(figs) == 5
     n_open = int(sol.open.sum())
-    assert len(figs[1].data) == 2 and len(figs[1].data[0].y) == n_open  # stacked cost bars
+    assert len(figs[1].data) == 2 and len(figs[1].data[0].y) == n_open
     assert len(figs[2].data[0].y) == n_open
 
 
@@ -97,8 +95,8 @@ def test_mip_progress_with_reference_zooms_y_axis() -> None:
     ]
     fig = mip.mip_progress(pts, reference=100.0)
     lo, hi = fig.layout.yaxis.range
-    assert 0.0 < lo < 90.0 < 120.0 < hi  # trivial bound 0 is out of the default view
-    assert fig.layout.shapes  # reference line
+    assert 0.0 < lo < 90.0 < 120.0 < hi
+    assert fig.layout.shapes
 
 
 def test_mip_progress_uses_event_index_for_instant_solves() -> None:
@@ -114,7 +112,6 @@ def test_variant_figures(facility: Any) -> None:
     assert 1 <= len(mip.variant_progress(results).data) <= 3
 
 
-# --------------------------------------------------------------------- report
 def test_report_contains_kpis_and_figures(solved: Any, tmp_path: Path) -> None:
     model, result = solved
     summary = result.summary()
@@ -127,7 +124,7 @@ def test_report_contains_kpis_and_figures(solved: Any, tmp_path: Path) -> None:
         subtitle=model_subtitle(summary),
     )
     text = path.read_text(encoding="utf-8")
-    assert "demo &lt;run&gt;" in text  # title is escaped
+    assert "demo &lt;run&gt;" in text
     assert "optimal" in text and text.count("<section>") == 4
     assert "variables: 36" in text
 
@@ -143,7 +140,6 @@ def test_report_formatting_and_reference_tiles() -> None:
     assert "Deviation" in tiles
 
 
-# -------------------------------------------------------------------- routing
 def test_tsp_figures_include_subtour_replay() -> None:
     from linearmilpopt.problems.tsp import TSPInstance, TSPModel
     from linearmilpopt.viz import routing
@@ -204,7 +200,6 @@ def _installed() -> set[str]:
     return {b.value for b in INSTALLED}
 
 
-# ----------------------------------------------------------------- scheduling
 def test_gantt_figures_mark_the_critical_path() -> None:
     from linearmilpopt.problems.jobshop import JobShopInstance, JobShopModel
     from linearmilpopt.viz import scheduling
@@ -219,7 +214,7 @@ def test_gantt_figures_mark_the_critical_path() -> None:
     outlined = sum(sum(w > 1 for w in t.marker.line.width) for t in bars)
     assert outlined == len(sol.critical)
     swatches = [t for t in figs[0].data if t.base is None and t.name.startswith("job")]
-    assert all(t.marker.line.width == 0 for t in swatches)  # legend has no outline leak
+    assert all(t.marker.line.width == 0 for t in swatches)
 
 
 @pytest.mark.parametrize("dark", [False, True])

@@ -1,15 +1,4 @@
-"""Gurobi backend built on the gurobipy matrix API.
-
-Showcases:
-
-* ``addMVar`` / ``addMConstr`` - one call per block, no Python loops over variables;
-* a callback that (a) adds **lazy constraints** at integer-feasible nodes via
-  ``cbLazy`` and (b) records the **incumbent / bound trajectory**;
-* **MIP starts** through ``MVar.Start``;
-* **IIS** computation for infeasible models;
-* a clean mapping of the size-restricted pip licence error to
-  :class:`LicenseLimitError`.
-"""
+"""Gurobi backend built on the gurobipy matrix API."""
 
 from __future__ import annotations
 
@@ -57,6 +46,7 @@ class _Callback:
     def __init__(
         self, variables: list[gp.Var], lazy: LazyOracle | None, user_cuts: LazyOracle | None = None
     ) -> None:
+        """Set up the solver callback and its cut handlers."""
         self.variables = variables
         self.lazy = lazy
         self.user_cuts = user_cuts
@@ -66,6 +56,7 @@ class _Callback:
         self.root_rounds = 0
 
     def _add(self, model: gp.Model, cuts: Any, lazy: bool) -> int:
+        """Submit lazy constraints or user cuts to Gurobi."""
         added = 0
         for cut in cuts:
             expr = gp.LinExpr(cut.coefs.tolist(), [self.variables[i] for i in cut.cols])
@@ -77,6 +68,7 @@ class _Callback:
         return added
 
     def __call__(self, model: gp.Model, where: int) -> None:
+        """Process solver events and separate violated constraints."""
         if where == GRB.Callback.MIP:
             self.progress.record(
                 model.cbGet(GRB.Callback.RUNTIME),
@@ -110,12 +102,14 @@ class GurobiBackend(SolverBackend):
     name: ClassVar[BackendName] = BackendName.GUROBI
     capabilities: ClassVar[frozenset[Capability]] = frozenset(Capability)
 
-    def version(self) -> str:  # noqa: D102
+    def version(self) -> str:
+        """Return the installed solver version."""
         return ".".join(map(str, gp.gurobi.version()))
 
     @staticmethod
     @contextmanager
     def _environment(settings: SolverSettings) -> Iterator[gp.Env]:
+        """Manage a Gurobi environment for one solve."""
         env = gp.Env(empty=True)
         env.setParam("OutputFlag", int(settings.verbose))
         try:
@@ -126,6 +120,7 @@ class GurobiBackend(SolverBackend):
 
     @staticmethod
     def _populate(m: gp.Model, model: LinearModel) -> tuple[gp.MVar, list[gp.MConstr]]:
+        """Add model variables and constraints to Gurobi."""
         x = m.addMVar(
             model.num_vars,
             lb=_finite(model.lb),
@@ -150,6 +145,7 @@ class GurobiBackend(SolverBackend):
 
     @staticmethod
     def _apply(m: gp.Model, settings: SolverSettings, lazy: bool, user_cuts: bool = False) -> None:
+        """Configure Gurobi parameters and cut handling."""
         p = m.Params
         p.TimeLimit = settings.time_limit
         p.MIPGap = settings.mip_gap
@@ -159,12 +155,13 @@ class GurobiBackend(SolverBackend):
         if lazy:
             p.LazyConstraints = 1
         if user_cuts:
-            p.PreCrush = 1  # cuts refer to the original (not presolved) model
+            p.PreCrush = 1
         for name, value in settings.gurobi.items():
             m.setParam(name, value)
 
     @contextmanager
     def _translate_errors(self) -> Iterator[None]:
+        """Translate Gurobi exceptions into backend errors."""
         try:
             yield
         except gp.GurobiError as exc:
@@ -175,7 +172,7 @@ class GurobiBackend(SolverBackend):
                 ) from exc
             raise
 
-    def solve(  # noqa: D102
+    def solve(
         self,
         model: LinearModel,
         settings: SolverSettings,
@@ -184,8 +181,8 @@ class GurobiBackend(SolverBackend):
         warm_start: FloatArray | None = None,
         user_cuts: LazyOracle | None = None,
     ) -> RawSolution:
+        """Solve the model and collect backend results."""
         if lazy is not None and not model.is_mip:
-            # No branch-and-bound callback for LPs: separate by row generation.
             return solve_by_row_generation(lambda lm, s: self.solve(lm, s), model, settings, lazy)
         user_cuts = user_cuts if model.is_mip else None
         t0 = time.perf_counter()
@@ -213,6 +210,7 @@ class GurobiBackend(SolverBackend):
         callback: _Callback,
         wall: float,
     ) -> RawSolution:
+        """Extract the solution and solver statistics."""
         status = _STATUS.get(m.Status, SolveStatus.OTHER)
         has_solution = m.SolCount > 0
         objective = float(m.ObjVal) if has_solution else None
@@ -257,7 +255,7 @@ class GurobiBackend(SolverBackend):
         )
 
     def write_model(self, model: LinearModel, path: str) -> None:
-        """Write the model with Gurobi's writer (``.lp``, ``.mps``, ...)."""
+        """Export the model in the format indicated by the file extension."""
         with (
             self._translate_errors(),
             self._environment(SolverSettings()) as env,
@@ -275,7 +273,7 @@ class GurobiBackend(SolverBackend):
         ):
             self._populate(m, model)
             self._apply(m, settings, lazy=False)
-            m.Params.DualReductions = 0  # distinguish infeasible from unbounded
+            m.Params.DualReductions = 0
             m.optimize()
             if m.Status != GRB.INFEASIBLE:
                 return []

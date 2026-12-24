@@ -35,7 +35,6 @@ def test_solution_is_feasible_and_certified_by_duality(backend: SolverBackend) -
     assert dual_sign_violations(lm, result.raw.duals) == []
     assert sol.demand_duals is not None and np.all(sol.demand_duals >= -1e-9)
     assert sol.supply_duals is not None and np.all(sol.supply_duals <= 1e-9)
-    # Complementary slackness: used routes have zero reduced cost.
     assert sol.reduced_costs is not None
     assert np.all(np.abs(sol.reduced_costs[sol.flow > 1e-7]) < 1e-7)
 
@@ -154,7 +153,7 @@ def test_from_cities_splits_and_scales() -> None:
     assert inst.shape == (2, 3) and inst.geographic and inst.cost_unit == "km"
     assert inst.supply.sum() == pytest.approx(1.2 * inst.demand.sum())
     assert set(inst.sources) | set(inst.sinks) == {c.name for c in CITIES}
-    assert np.all(inst.cost > 50)  # distinct German-scale cities are > 50 km apart
+    assert np.all(inst.cost > 50)
 
 
 @pytest.mark.parametrize(("n_sources", "slack"), [(0, 0.1), (5, 0.1), (2, -0.1)])

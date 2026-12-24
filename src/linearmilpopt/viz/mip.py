@@ -15,6 +15,7 @@ INCUMBENT, BOUND = 0, 1
 
 
 def _x_axis(points: Sequence[ProgressPoint]) -> tuple[list[float], str]:
+    """Choose the horizontal scale for solver progress."""
     times = [p.time for p in points]
     if len(points) > 1 and max(times) - min(times) < 1e-3:
         return list(map(float, range(len(points)))), "event #"
@@ -28,7 +29,7 @@ def mip_progress(
     title: str = "Branch-and-bound progress",
     dark: bool = False,
 ) -> go.Figure:
-    """Incumbent and best bound over time; the gap is the space between them."""
+    """Plot the incumbent and best bound over time."""
     p = palette(dark)
     fig = go.Figure()
     x, x_title = _x_axis(progress)

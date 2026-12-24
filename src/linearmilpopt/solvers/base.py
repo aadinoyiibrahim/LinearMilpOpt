@@ -18,13 +18,13 @@ from linearmilpopt.core.result import Cut, LazyOracle, RawSolution, SolveStatus
 class Capability(StrEnum):
     """Optional features a backend may support."""
 
-    DUALS = "duals"  # LP duals and reduced costs
-    LAZY_IN_TREE = "lazy_in_tree"  # lazy constraints inside branch-and-bound
-    PROGRESS = "progress"  # incumbent / bound trajectory during MIP solves
-    WARM_START = "warm_start"  # MIP start
-    IIS = "iis"  # irreducible infeasible subsystem
-    USER_CUTS = "user_cuts"  # cuts separated at fractional nodes
-    EXPORT = "export"  # write .lp / .mps
+    DUALS = "duals"
+    LAZY_IN_TREE = "lazy_in_tree"
+    PROGRESS = "progress"
+    WARM_START = "warm_start"
+    IIS = "iis"
+    USER_CUTS = "user_cuts"
+    EXPORT = "export"
 
 
 class LicenseLimitError(RuntimeError):
@@ -32,13 +32,7 @@ class LicenseLimitError(RuntimeError):
 
 
 class SolverBackend(ABC):
-    """Translate a :class:`LinearModel`, solve it, and harmonise the result.
-
-    Every backend accepts a lazy-constraint oracle. Backends with
-    :attr:`Capability.LAZY_IN_TREE` call it inside branch-and-bound; the
-    others fall back to *row generation* (solve, separate, add cuts, re-solve),
-    which is slower but returns the same optimum.
-    """
+    """Translate a :class:`LinearModel`, solve it, and harmonise the result."""
 
     name: ClassVar[BackendName]
     capabilities: ClassVar[frozenset[Capability]]
@@ -57,24 +51,10 @@ class SolverBackend(ABC):
         warm_start: FloatArray | None = None,
         user_cuts: LazyOracle | None = None,
     ) -> RawSolution:
-        """Solve ``model``.
-
-        Args:
-            model: The model in canonical form.
-            settings: Time limit, gap, threads, verbosity, export path.
-            lazy: Optional separation oracle for lazy constraints. For LPs it is
-                applied by row generation, so ``model.relaxed()`` plus the oracle
-                gives the LP bound of the *full* formulation.
-            warm_start: Optional starting point (``NaN`` entries are left free).
-            user_cuts: Optional separator for fractional points (backends
-                without :attr:`Capability.USER_CUTS` ignore it).
-
-        Raises:
-            LicenseLimitError: If the licence does not permit a model this large.
-        """
+        """Solve the model and collect backend results."""
 
     def write_model(self, model: LinearModel, path: str) -> None:
-        """Write ``model`` without solving (format from the suffix, e.g. ``.lp``, ``.mps``)."""
+        """Export the model in the format indicated by the file extension."""
         raise NotImplementedError(f"{self.name} cannot export models")
 
     def compute_iis(self, model: LinearModel, settings: SolverSettings) -> list[str]:
@@ -93,11 +73,7 @@ def solve_by_row_generation(
     oracle: LazyOracle,
     max_rounds: int = 10_000,
 ) -> RawSolution:
-    """Solve, separate, add violated cuts, re-solve - until none is violated.
-
-    Works for LPs and MIPs on any backend. Returned duals cover the original
-    rows only.
-    """
+    """Add violated cuts and solve again until separation finishes."""
     t0 = time.perf_counter()
     cuts: list[Cut] = []
     rounds = 0
@@ -115,14 +91,14 @@ def solve_by_row_generation(
         cuts.extend(new)
         rounds += 1
     extra = {**raw.extra, "lazy_rounds": rounds, "lazy_cuts": len(cuts)}
-    if violated:  # stopped early: the point is not feasible for the full model
+    if violated:
         return replace(raw, status=SolveStatus.TIME_LIMIT, x=None, objective=None, extra=extra)
     duals = raw.duals[: model.num_constrs] if raw.duals is not None else None
     return replace(raw, duals=duals, extra=extra)
 
 
 def create_backend(name: BackendName = BackendName.AUTO) -> SolverBackend:
-    """Instantiate a backend; ``auto`` picks Gurobi if installed, else HiGHS."""
+    """Create the requested solver or select an available backend."""
     resolved = resolve_backend(name)
     if resolved is BackendName.GUROBI:
         from linearmilpopt.solvers.gurobi import GurobiBackend

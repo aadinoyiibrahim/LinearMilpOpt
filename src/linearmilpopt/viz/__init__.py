@@ -1,7 +1,4 @@
-"""Plotly figures: pure functions mapping (instance, solution) to figures.
-
-Requires the ``viz`` extra: ``uv sync --extra viz``.
-"""
+"""Plotly figures: pure functions mapping (instance, solution) to figures."""
 
 from __future__ import annotations
 

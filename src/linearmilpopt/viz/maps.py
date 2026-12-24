@@ -11,7 +11,6 @@ import plotly.graph_objects as go
 
 from linearmilpopt.viz.theme import palette
 
-# Local equirectangular projection with equal axis scales at Germany's centre.
 COS_LAT = float(np.cos(np.deg2rad(51.2)))
 
 

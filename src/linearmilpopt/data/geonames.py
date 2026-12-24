@@ -1,10 +1,4 @@
-"""German (or any country's) cities from GeoNames ``cities15000``.
-
-GeoNames publishes a tab-separated dump of all places with population > 15 000
-(CC BY 4.0). We keep only *populated places* and drop city sections
-(``PPLX``), historical (``PPLH``) and abandoned (``PPLQ``) entries, which would
-otherwise double-count large cities such as Berlin.
-"""
+"""Load populated places from GeoNames cities15000 (CC BY 4.0)."""
 
 from __future__ import annotations
 
@@ -56,11 +50,7 @@ def parse_geonames(lines: Iterable[str], country: str = "DE") -> list[City]:
 
 
 def download_cities(country: str = "DE", *, force: bool = False) -> list[City]:
-    """Download ``cities15000.zip`` (cached) and return the country's cities.
-
-    The upstream file is regenerated daily, so it cannot be pinned by checksum;
-    use :func:`write_cities` to freeze a snapshot for reproducible runs.
-    """
+    """Download ``cities15000.zip`` (cached) and return the country's cities."""
     archive = fetch(CITIES_URL, force=force)
     with zipfile.ZipFile(archive) as zf, zf.open("cities15000.txt") as raw:
         return parse_geonames(io.TextIOWrapper(raw, encoding="utf-8"), country)
@@ -99,11 +89,7 @@ def fixture_path() -> Path:
 
 
 def load_fixture() -> list[City]:
-    """Load the packaged German-cities snapshot.
-
-    Raises:
-        FileNotFoundError: With instructions if the snapshot has not been generated.
-    """
+    """Load the packaged German-cities snapshot."""
     path = fixture_path()
     if not path.exists():
         raise FileNotFoundError(

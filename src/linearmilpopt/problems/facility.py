@@ -1,25 +1,4 @@
-r"""Capacitated facility location (MILP).
-
-Open facilities :math:`y_i \in \{0,1\}` (fixed cost :math:`f_i`, capacity
-:math:`s_i`) and assign the fraction :math:`x_{ij} \in [0,1]` of customer
-:math:`j`'s demand :math:`d_j` to facility :math:`i` at cost :math:`c_{ij}` (the
-cost of serving *all* of :math:`j` from :math:`i`, as in OR-Library):
-
-.. math::
-
-    \min \sum_i f_i y_i + \sum_{i,j} c_{ij} x_{ij}
-    \quad\text{s.t.}\quad
-    \sum_i x_{ij} = 1, \qquad
-    \sum_j d_j x_{ij} \le s_i y_i, \qquad
-    \underbrace{x_{ij} \le y_i}_{\text{strong only}}, \qquad
-    \underbrace{\textstyle\sum_i s_i y_i \ge \sum_j d_j}_{\text{optional cut}}.
-
-**Strong vs weak.** Both formulations have the same integer solutions, but the
-disaggregated linking :math:`x_{ij} \le y_i` cuts off fractional points where a
-facility is "open by 3 %" and still serves a customer fully. The LP relaxation
-of the strong model is therefore never weaker, typically much tighter, at the
-price of :math:`mn` extra rows. ``linearmilpopt variants`` measures the difference.
-"""
+"""Capacitated facility location (MILP)."""
 
 from __future__ import annotations
 
@@ -52,20 +31,7 @@ TOL = 1e-6
 
 @dataclass(frozen=True, eq=False)
 class FacilityInstance:
-    """Immutable capacitated facility location instance.
-
-    Attributes:
-        facilities: Candidate names (length ``m``).
-        customers: Customer names (length ``n``).
-        capacity: Capacities ``s``, shape ``(m,)``.
-        fixed_cost: Opening costs ``f``, shape ``(m,)``.
-        demand: Demands ``d``, shape ``(n,)``.
-        assign_cost: ``c[i, j]`` = cost of serving all of customer ``j`` from ``i``.
-        facility_xy: Coordinates ``(m, 2)`` or ``None`` (OR-Library has none).
-        customer_xy: Coordinates ``(n, 2)`` or ``None``.
-        geographic: Whether coordinates are ``[lat, lon]``.
-        reference: Published optimal objective, if known.
-    """
+    """Immutable capacitated facility location instance."""
 
     facilities: tuple[str, ...]
     customers: tuple[str, ...]
@@ -80,6 +46,7 @@ class FacilityInstance:
     region: str | None = None
 
     def __post_init__(self) -> None:
+        """Validate the instance data."""
         m, n = len(self.facilities), len(self.customers)
         expected = {
             "capacity": (self.capacity.shape, (m,)),
@@ -126,7 +93,7 @@ class FacilityInstance:
     def random(
         cls, n_facilities: int, n_customers: int, *, seed: int = 0, capacity_ratio: float = 3.0
     ) -> FacilityInstance:
-        """Random Euclidean instance; total capacity = ``capacity_ratio`` x demand."""
+        """Generate a Euclidean facility instance with scaled capacity."""
         rng = np.random.default_rng(seed)
         fac, cus = rng.random((n_facilities, 2)), rng.random((n_customers, 2))
         demand = rng.integers(5, 35, n_customers).astype(np.float64)
@@ -155,14 +122,7 @@ class FacilityInstance:
         fixed_cost: float = 50_000.0,
         unit_cost: float = 1.0,
     ) -> FacilityInstance:
-        """Real geography, stylised economics.
-
-        Customers are all ``cities`` (demand = population / 1000); candidate sites
-        are the ``n_candidates`` largest. Site capacity is proportional to its
-        population and sums to ``capacity_ratio * total_demand``; opening cost is
-        ``fixed_cost * sqrt(pop_i / median pop)`` (larger cities, dearer land);
-        serving cost is ``unit_cost * demand_j * distance_ij`` (km).
-        """
+        """Build a facility instance from city locations and population."""
         if not 0 < n_candidates <= len(cities):
             raise ValueError("need 0 < n_candidates <= number of cities")
         ranked = sorted(cities, key=lambda c: -c.population)
@@ -202,7 +162,7 @@ class FacilitySolution:
     """Open facilities, assignment fractions and cost split."""
 
     open: np.ndarray[Any, np.dtype[np.bool_]]
-    assignment: FloatArray  # (m, n) fractions
+    assignment: FloatArray
     fixed_part: float
     assignment_part: float
     objective: float
@@ -225,16 +185,7 @@ class FacilitySolution:
 def greedy_solution(
     inst: FacilityInstance, single_sourcing: bool = False
 ) -> tuple[np.ndarray[Any, np.dtype[np.bool_]], FloatArray] | None:
-    """Construct a feasible solution: open by unit cost, assign cheapest-first.
-
-    Facilities are ranked by ``f_i / s_i + mean_j c_ij / d_j`` (cost per unit of
-    demand) and opened until capacity covers demand; customers, largest first,
-    then fill their cheapest open facilities. If single-sourcing leaves someone
-    unserved, the next facility is opened and the assignment restarts.
-
-    Returns:
-        ``(open, assignment)`` or ``None`` if no feasible greedy solution exists.
-    """
+    """Construct a feasible solution: open by unit cost, assign cheapest-first."""
     m, n = inst.shape
     unit = inst.assign_cost / np.maximum(inst.demand, TOL)[None, :]
     rank = np.argsort(inst.fixed_cost / np.maximum(inst.capacity, TOL) + unit.mean(axis=1))
@@ -283,6 +234,7 @@ class FacilityModel(OptimizationModel[FacilityInstance, FacilitySolution, Facili
     _demand_rows: ConstrBlock
 
     def _build(self, builder: ModelBuilder) -> None:
+        """Construct the model variables and constraints."""
         inst, opts = self.data, self.options
         m, n = inst.shape
         self._open = builder.add_vars("open", m, vtype=VarType.BINARY, obj=inst.fixed_cost)
@@ -330,7 +282,7 @@ class FacilityModel(OptimizationModel[FacilityInstance, FacilitySolution, Facili
         return start
 
     def reference_objective(self) -> float | None:
-        """Published optimum; only valid for the splittable problem it was computed for."""
+        """Return the published optimum for splittable demand."""
         return None if self.options.single_sourcing else self.data.reference
 
     @classmethod
@@ -343,6 +295,7 @@ class FacilityModel(OptimizationModel[FacilityInstance, FacilitySolution, Facili
         }
 
     def _extract(self, raw: RawSolution) -> FacilitySolution:
+        """Recover the problem solution from solver values."""
         assert raw.x is not None
         assert raw.objective is not None
         is_open = self._open.values(raw.x) > 0.5

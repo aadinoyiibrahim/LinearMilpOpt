@@ -39,7 +39,7 @@ def test_lp_optimum_duals_and_reduced_costs(backend: SolverBackend) -> None:
     assert raw.objective == pytest.approx(36.0)
     assert raw.x is not None and raw.duals is not None and raw.reduced_costs is not None
     np.testing.assert_allclose(raw.x, [2, 6], atol=1e-8)
-    np.testing.assert_allclose(raw.duals, [0.0, 1.5, 1.0], atol=1e-8)  # textbook shadow prices
+    np.testing.assert_allclose(raw.duals, [0.0, 1.5, 1.0], atol=1e-8)
     np.testing.assert_allclose(raw.reduced_costs, lm.c - lm.A.T @ raw.duals, atol=1e-8)
     assert dual_objective(lm, raw.duals) == pytest.approx(36.0)
     assert dual_sign_violations(lm, raw.duals) == []
@@ -47,7 +47,6 @@ def test_lp_optimum_duals_and_reduced_costs(backend: SolverBackend) -> None:
 
 
 def test_minimisation_with_ge_rows_and_free_variable(backend: SolverBackend) -> None:
-    # min x0 + x1 - z  s.t. x0 >= 1, 2 x1 >= 2, z <= 3 (z free)  -> optimum -1
     b = ModelBuilder("mixed")
     x = b.add_vars("x", 2, obj=1.0)
     z = b.add_vars("z", 1, lb=-np.inf, obj=-1.0)
@@ -69,7 +68,7 @@ def test_mip_optimum(backend: SolverBackend) -> None:
     assert raw.x is not None
     np.testing.assert_allclose(raw.x, [1, 1, 0, 0], atol=1e-6)
     assert raw.bound == pytest.approx(23.0, rel=1e-6)
-    assert raw.duals is None  # no duals for MIPs
+    assert raw.duals is None
 
 
 def test_warm_start_is_accepted(backend: SolverBackend) -> None:
@@ -96,7 +95,6 @@ def test_unbounded_model(backend: SolverBackend) -> None:
 
 
 def test_lazy_constraints_reach_true_optimum(backend: SolverBackend) -> None:
-    # max x + y over integers in [0, 10]^2; the oracle enforces x + y <= 7 lazily.
     b = ModelBuilder("lazy", ObjSense.MAXIMIZE)
     xy = b.add_vars("xy", 2, ub=10, vtype=VarType.INTEGER, obj=1.0)
     b.add_constrs("dummy", [(xy, [[1, 0]])], Sense.LE, 10)
@@ -126,12 +124,11 @@ def test_large_model_solves_or_reports_licence_limit(backend: SolverBackend) -> 
     try:
         raw = backend.solve(b.build(), FAST)
     except LicenseLimitError as exc:
-        assert "licence" in str(exc)  # noqa: PT017 - either outcome is acceptable
+        assert "licence" in str(exc)  # noqa: PT017
     else:
         assert raw.objective == pytest.approx(1.0)
 
 
-# ------------------------------------------------------------- Gurobi-only
 def test_gurobi_records_mip_progress(gurobi: SolverBackend) -> None:
     raw = gurobi.solve(knapsack(), FAST)
     assert gurobi.supports(Capability.PROGRESS)
@@ -211,7 +208,6 @@ def test_highs_checks_time_limited_incumbent(monkeypatch: pytest.MonkeyPatch) ->
     highspy = pytest.importorskip("highspy")
     from linearmilpopt.solvers.highs import HighsBackend
 
-    # Simulate a time limit with a primal candidate, before the next row is added.
     monkeypatch.setattr(
         highspy.Highs, "getModelStatus", lambda self: highspy.HighsModelStatus.kTimeLimit
     )

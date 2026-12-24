@@ -54,14 +54,14 @@ def test_separation_detects_overload_and_subtours() -> None:
     model = CVRPModel(data)
     e = model.edge_index
     x = np.zeros(model.build().num_vars)
-    for a, b in [(0, 1), (1, 2), (2, 3), (0, 3)]:  # route 1-2-3 carries 120 > 100
+    for a, b in [(0, 1), (1, 2), (2, 3), (0, 3)]:
         x[e.id(a, b)] += 1
-    x[e.id(0, 4)] = 2  # out-and-back to customer 4
+    x[e.id(0, 4)] = 2
     cuts = model.separate(x)
-    assert len(cuts) == 1 and cuts[0].rhs == 4.0  # 2 * ceil(120 / 100)
+    assert len(cuts) == 1 and cuts[0].rhs == 4.0
     assert cuts[0].violation(x) == pytest.approx(2.0)
     y = np.zeros_like(x)
-    for a, b in [(1, 2), (2, 3), (1, 3)]:  # subtour away from the depot
+    for a, b in [(1, 2), (2, 3), (1, 3)]:
         y[e.id(a, b)] = 1
     y[e.id(0, 4)] = 2
     assert any(c.violation(y) > 0 for c in model.separate(y))
@@ -113,7 +113,6 @@ def test_from_cities_and_registry() -> None:
     assert isinstance(model, CVRPModel)
 
 
-# --------------------------------------------------------- CVRPLIB oracle
 HAS_A32 = (tsplib.fixture_dir("cvrplib") / "A-n32-k5.vrp").exists()
 
 

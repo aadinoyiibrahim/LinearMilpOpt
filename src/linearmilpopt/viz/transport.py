@@ -9,10 +9,11 @@ from linearmilpopt.problems.transport import TOL, TransportInstance, TransportSo
 from linearmilpopt.viz import maps
 from linearmilpopt.viz.theme import palette, sequential_scale, template
 
-DEPOT, CUSTOMER = 0, 1  # categorical slots
+DEPOT, CUSTOMER = 0, 1
 
 
 def _xy(points: np.ndarray, geographic: bool) -> dict[str, np.ndarray]:
+    """Map coordinates to Plotly trace fields."""
     return (
         {"lat": points[:, 0], "lon": points[:, 1]}
         if geographic
@@ -21,12 +22,13 @@ def _xy(points: np.ndarray, geographic: bool) -> dict[str, np.ndarray]:
 
 
 def flow_map(inst: TransportInstance, sol: TransportSolution, *, dark: bool = False) -> go.Figure:
-    """Depots, customers and the optimal shipments; line width scaled by square root of flow."""
+    """Plot shipments with line widths scaled by the square root of flow."""
     p = palette(dark)
     german = inst.geographic and inst.region == "DE"
     trace = go.Scattergeo if inst.geographic and not german else go.Scatter
 
     def coords(points: np.ndarray) -> dict[str, np.ndarray]:
+        """Prepare shipment coordinates for the selected map projection."""
         return _xy(maps.project(points), False) if german else _xy(points, inst.geographic)
 
     fig = go.Figure()
@@ -183,7 +185,7 @@ def shadow_prices(
 def depot_utilisation(
     inst: TransportInstance, sol: TransportSolution, *, dark: bool = False
 ) -> go.Figure:
-    """Capacity used per depot; hover shows the value of extra capacity (-u_i)."""
+    """Show depot utilisation and the value of extra capacity."""
     p = palette(dark)
     util = sol.utilisation(inst.supply)
     order = np.argsort(util)

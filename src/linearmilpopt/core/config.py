@@ -1,25 +1,4 @@
-"""Typed run configuration loaded from TOML.
-
-A run is fully described by one TOML file under ``configs/``::
-
-    [problem]
-    kind = "facility_location"
-    name = "cap41"
-
-    [instance]
-    source = "orlib-cap"
-    id = "cap41"
-
-    [solver]
-    backend = "auto"
-    time_limit = 60.0
-
-    [model]                 # free-form, validated by the concrete model
-    formulation = "strong"
-
-Validation is strict (``extra="forbid"``): a typo such as ``time_limt`` fails
-loudly instead of being silently ignored.
-"""
+"""Typed run configuration loaded from TOML."""
 
 from __future__ import annotations
 
@@ -65,10 +44,7 @@ class ProblemSettings(_Strict):
 
 
 class InstanceSettings(_Strict):
-    """Where the instance data comes from.
-
-    Either a registered dataset (``source`` + ``id``) or a local ``path``.
-    """
+    """Where the instance data comes from."""
 
     source: str | None = Field(default=None, description="Key in data/SOURCES.toml.")
     id: str | None = Field(default=None, description="Instance id within the source.")
@@ -81,6 +57,7 @@ class InstanceSettings(_Strict):
 
     @model_validator(mode="after")
     def _exactly_one_origin(self) -> InstanceSettings:
+        """Require a single instance origin."""
         registered = self.source is not None
         if registered == (self.path is not None):
             raise ValueError("specify exactly one of `source` (+ `id`) or `path`")
@@ -123,17 +100,7 @@ class RunConfig(_Strict):
 
 
 def load_config(path: str | Path) -> RunConfig:
-    """Read and validate a TOML run configuration.
-
-    Args:
-        path: Path to a ``.toml`` file.
-
-    Returns:
-        The validated, immutable configuration.
-
-    Raises:
-        ConfigError: If the file is missing, is not valid TOML, or fails validation.
-    """
+    """Read and validate a TOML run configuration."""
     path = Path(path)
     try:
         with path.open("rb") as fh:

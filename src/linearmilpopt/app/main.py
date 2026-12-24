@@ -1,9 +1,4 @@
-"""LinearMilpOpt dashboard.
-
-Run with ``uv run linearmilpopt app`` (or ``streamlit run src/linearmilpopt/app/main.py``).
-All logic lives in :mod:`linearmilpopt.app.logic`; this file only draws widgets.
-
-"""
+"""LinearMilpOpt dashboard."""
 
 from __future__ import annotations
 
@@ -36,7 +31,7 @@ COLUMN_NAMES = {
 def render_specs(
     specs: list[logic.WidgetSpec], defaults: dict[str, Any], prefix: str
 ) -> dict[str, Any]:
-    """Draw one input per spec; ``prefix`` scopes widget state to the selected configuration."""
+    """Render the input controls for the selected configuration."""
     values: dict[str, Any] = {}
     for spec in specs:
         label = spec.name.replace("_", " ")
@@ -76,7 +71,7 @@ def render_specs(
 
 
 def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
-    """All settings; returns the problem, a validated config (or None) and the chart theme."""
+    """Collect and validate dashboard settings."""
     sb = st.sidebar
     sb.html(sidebar_logo())
     kind: ProblemKind = sb.selectbox(
@@ -88,7 +83,6 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
         return kind, None, False
 
     configs = logic.presets(kind)
-    # Keep the existing default datasets, including German transport and berlin52.
     defaults: dict[str, str] = {}
     for cfg in configs.values():
         src, ident = cfg.instance.source, cfg.instance.id
@@ -123,6 +117,7 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
         if len(matches) > 1:
 
             def config_label(name: str) -> str:
+                """Format a configuration name for the sidebar."""
                 problem_name = matches[name].problem.name
                 if problem_name == instance_id:
                     return "Standard"
@@ -211,16 +206,12 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
 
 @st.cache_resource(show_spinner="Loading instance ...", max_entries=16)
 def preview(cfg_json: str) -> logic.Outcome:
-    """Build (but do not solve) the model; cached per instance and options."""
+    """Cache the unsolved model for the selected instance and options."""
     return logic.build_model(RunConfig.model_validate_json(cfg_json))
 
 
 def chart(fig: Any, dark: bool) -> None:
-    """Render a figure with our own template (not Streamlit's theme).
-
-    Backgrounds are pinned explicitly: otherwise Streamlit paints the chart with
-    its secondary background colour.
-    """
+    """Render a figure with the project theme."""
     from linearmilpopt.viz.export import chart_config
     from linearmilpopt.viz.theme import palette
 
@@ -235,11 +226,7 @@ def chart(fig: Any, dark: bool) -> None:
 
 
 def stored_result(name: str, key: str) -> Any:
-    """A stored result for the current problem kind (``None`` if absent or for another kind).
-
-    Results stay in the session while settings change, so that the page can
-    say they are stale - but results from other datasets are hidden.
-    """
+    """Retrieve a matching result and warn if the settings changed."""
     stored = st.session_state.get(f"result:{name}")
     if stored is None:
         return None
@@ -255,7 +242,7 @@ def stored_result(name: str, key: str) -> Any:
 
 
 def _fmt(value: Any) -> str:
-    """Readable numbers: thousands separators, no scientific notation for objectives."""
+    """Format dashboard values with thousands separators."""
     if value is None:
         return "—"
     if isinstance(value, float):

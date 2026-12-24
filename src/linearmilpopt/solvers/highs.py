@@ -1,10 +1,4 @@
-"""HiGHS backend (open source, MIT licence) via ``highspy``.
-
-The model is passed in one shot as a column-wise ``HighsLp``. Lazy constraints
-are handled by **row generation**: solve, ask the oracle for violated cuts,
-append them with ``addRow`` and re-solve until no cut is violated. This gives
-the same optimum as in-tree lazy constraints, at the price of re-solving.
-"""
+"""HiGHS backend (open source, MIT licence) via ``highspy``."""
 
 from __future__ import annotations
 
@@ -32,6 +26,7 @@ _FEASIBLE = 2
 
 
 def _row_bounds(senses: np.ndarray[Any, Any], rhs: FloatArray) -> tuple[FloatArray, FloatArray]:
+    """Convert row senses into lower and upper bounds."""
     lower = np.where(senses == Sense.LE.value, -np.inf, rhs)
     upper = np.where(senses == Sense.GE.value, np.inf, rhs)
     return lower.astype(np.float64), upper.astype(np.float64)
@@ -41,7 +36,7 @@ _LP_SAFE = str.maketrans({"[": "_", "]": "", ",": "_"})
 
 
 def _lp_safe(names: list[str]) -> list[str]:
-    """HiGHS discards names with brackets when writing LP files: ``flow[3,7]`` -> ``flow_3_7``."""
+    """Replace brackets in variable names for HiGHS LP exports."""
     return [n.translate(_LP_SAFE) for n in names]
 
 
@@ -89,14 +84,14 @@ class HighsBackend(SolverBackend):
             Capability.USER_CUTS,
         }
     )
-    #: Rounds of the root cut loop.
     MAX_ROOT_ROUNDS = 50
 
-    def version(self) -> str:  # noqa: D102
+    def version(self) -> str:
+        """Return the installed solver version."""
         h = highspy.Highs()
         return f"{h.versionMajor()}.{h.versionMinor()}.{h.versionPatch()}"
 
-    def solve(  # noqa: D102
+    def solve(
         self,
         model: LinearModel,
         settings: SolverSettings,
@@ -105,6 +100,7 @@ class HighsBackend(SolverBackend):
         warm_start: FloatArray | None = None,
         user_cuts: LazyOracle | None = None,
     ) -> RawSolution:
+        """Solve the model and collect backend results."""
         h = highspy.Highs()
         h.setOptionValue("output_flag", settings.verbose)
         h.setOptionValue("mip_rel_gap", settings.mip_gap)
@@ -135,6 +131,7 @@ class HighsBackend(SolverBackend):
         if model.is_mip:
 
             def on_event(event: Any) -> None:
+                """Record changes in solver progress."""
                 out = event.data_out
                 incumbent, bound = out.mip_primal_bound, out.mip_dual_bound
                 if lazy is not None:
@@ -156,7 +153,6 @@ class HighsBackend(SolverBackend):
             h.run()
             if lazy is None or h.getInfo().primal_solution_status != _FEASIBLE:
                 break
-            # A time-limited incumbent must also satisfy the omitted rows.
             x = np.asarray(h.getSolution().col_value, dtype=np.float64)
             cuts = list(lazy(x))
             lazy_violated = bool(cuts)
@@ -179,7 +175,7 @@ class HighsBackend(SolverBackend):
         return self._collect(h, model, lazy_violated, extra, progress)
 
     def write_model(self, model: LinearModel, path: str) -> None:
-        """Write the model with HiGHS's writer (``.lp``, ``.mps``)."""
+        """Export the model in the format indicated by the file extension."""
         h = highspy.Highs()
         h.setOptionValue("output_flag", False)
         h.passModel(to_highs_lp(model))
@@ -188,11 +184,7 @@ class HighsBackend(SolverBackend):
     def _root_cut_loop(
         self, model: LinearModel, deadline: float, separator: LazyOracle
     ) -> list[Cut]:
-        """Cutting planes from the LP relaxation: solve, separate, repeat.
-
-        HiGHS has no user-cut callback, so the separator is applied to the root
-        LP before branch-and-bound and the cuts become ordinary rows.
-        """
+        """Iteratively separate cuts at the LP relaxation."""
         lp = highspy.Highs()
         lp.setOptionValue("output_flag", False)
         lp.passModel(to_highs_lp(model.relaxed()))
@@ -223,6 +215,7 @@ class HighsBackend(SolverBackend):
         extra: dict[str, Any],
         progress: ProgressRecorder,
     ) -> RawSolution:
+        """Extract the solution and solver statistics."""
         status = _STATUS.get(h.getModelStatus(), SolveStatus.OTHER)
         info = h.getInfo()
         sol = h.getSolution()
@@ -241,7 +234,7 @@ class HighsBackend(SolverBackend):
                 duals = np.asarray(sol.row_dual, dtype=np.float64)[: model.num_constrs]
                 reduced = np.asarray(sol.col_dual, dtype=np.float64)
         runtime = float(extra["wall_time"]) if "lazy_rounds" in extra else float(h.getRunTime())
-        if model.is_mip:  # close the trajectory with the final state
+        if model.is_mip:
             inf = float("inf")
             progress.record(
                 runtime, inf if objective is None else objective, inf if bound is None else bound

@@ -15,7 +15,7 @@ def test_edge_index_basics() -> None:
     assert e.m == 10
     assert e.id(3, 1) == e.id(1, 3)
     inc = e.incidence().toarray()
-    assert inc.sum(axis=1).tolist() == [4] * 5  # complete graph: degree n-1
+    assert inc.sum(axis=1).tolist() == [4] * 5
     s = mask(5, [0, 1])
     assert len(e.delta(s)) == 2 * 3 and len(e.inside(s)) == 1
     x = np.arange(e.m, dtype=float)
@@ -30,7 +30,7 @@ def test_components() -> None:
     w = np.zeros((5, 5))
     w[0, 1] = w[1, 0] = 1.0
     w[2, 3] = w[3, 2] = 0.5
-    w[3, 4] = w[4, 3] = 1e-9  # below eps: not an edge
+    w[3, 4] = w[4, 3] = 1e-9
     comps = sorted(c.tolist() for c in components(w))
     assert comps == [[0, 1], [2, 3], [4]]
 
@@ -55,6 +55,6 @@ def test_stoer_wagner_matches_brute_force(n: int, seed: int, density: float) -> 
     value, side = global_min_cut(w)
     s = mask(n, side)
     assert value == pytest.approx(_brute_force(w))
-    assert w[np.ix_(s, ~s)].sum() == pytest.approx(value)  # the side realises the value
+    assert w[np.ix_(s, ~s)].sum() == pytest.approx(value)
     assert 0 < s.sum() < n
     assert len(min_cut_phases(w)) == n - 1

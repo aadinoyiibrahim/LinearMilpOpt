@@ -56,7 +56,6 @@ def toy() -> JobShopInstance:
     return JobShopInstance.from_data(jsplib.parse_jsp(TOY, "toy"))
 
 
-# ----------------------------------------------------------------- parsing
 def test_parse_standard_format() -> None:
     data = jsplib.parse_jsp(TOY, "toy")
     assert data.machines.tolist() == [[0, 1], [1, 0], [0, 1]]
@@ -109,20 +108,18 @@ def test_snapshot_from_jsplib_and_orlib(monkeypatch: pytest.MonkeyPatch, tmp_pat
         jsplib.snapshot(["missing"], tmp_path / "fx3", orlib_file=orlib_file)
 
 
-# ---------------------------------------------------------------- instance
 def test_instance_quantities() -> None:
     inst = toy()
     assert (inst.n_jobs, inst.n_ops, inst.n_machines) == (3, 2, 2)
     np.testing.assert_array_equal(inst.heads, [0, 3, 0, 2, 0, 2])
     np.testing.assert_array_equal(inst.tails, [2, 0, 1, 0, 4, 0])
-    assert inst.lower_bound == 8  # machine loads 3+1+2 = 6 and 2+2+4 = 8; longest job 6
-    assert len(inst.machine_pairs()) == 6  # 3 ops per machine -> 3 pairs each
+    assert inst.lower_bound == 8
+    assert len(inst.machine_pairs()) == 6
     assert inst.label(3) == "J2·2"
     with pytest.raises(ValueError, match="equal shape"):
         JobShopInstance("bad", np.zeros((2, 2), dtype=np.int64), np.zeros((2, 3)))
 
 
-# -------------------------------------------------------------- heuristics
 @settings(max_examples=40, deadline=None)
 @given(n=st.integers(1, 8), m=st.integers(1, 6), seed=st.integers(0, 10**6))
 def test_giffler_thompson_and_left_shift(n: int, m: int, seed: int) -> None:
@@ -135,23 +132,22 @@ def test_giffler_thompson_and_left_shift(n: int, m: int, seed: int) -> None:
         shifted = left_shift(inst, starts)
         assert schedule_violations(inst, shifted) == []
         assert float((shifted + inst.durations).max()) <= makespan + 1e-9
-        np.testing.assert_allclose(left_shift(inst, shifted), shifted)  # idempotent
+        np.testing.assert_allclose(left_shift(inst, shifted), shifted)
         assert machine_sequences(inst, shifted) == machine_sequences(inst, starts)
         path = critical_path(inst, shifted)
         s = shifted.ravel()
-        assert s[path[0]] == 0  # a left-shifted schedule has a critical path from time 0
+        assert s[path[0]] == 0
         assert inst.p[path].sum() == pytest.approx(float((shifted + inst.durations).max()))
 
 
 def test_left_shift_repairs_tolerance_overlaps() -> None:
     inst = toy()
     starts = left_shift(inst, best_heuristic(inst))
-    jittered = starts + np.array([[0, 0], [0, -2e-4], [0, 0]])  # tiny overlap
+    jittered = starts + np.array([[0, 0], [0, -2e-4], [0, 0]])
     assert schedule_violations(inst, jittered)
     assert schedule_violations(inst, left_shift(inst, jittered)) == []
 
 
-# ------------------------------------------------------------------- model
 FORMS = [
     {"formulation": "disjunctive", "big_m": "tight"},
     {"formulation": "disjunctive", "big_m": "naive"},
@@ -192,7 +188,7 @@ def test_relaxations_are_valid_lower_bounds(backend: SolverBackend) -> None:
     longest_job = float(inst.durations.sum(axis=1).max())
     lp = rows[0].lp_bound
     assert lp is not None
-    assert lp >= longest_job - 1e-6  # implied by job precedences
+    assert lp >= longest_job - 1e-6
 
 
 def test_time_indexed_requires_integer_durations() -> None:
@@ -220,7 +216,6 @@ def test_registry_builds_jobshop_models(tmp_path: Path) -> None:
     assert registry.model_from_config(cfg).data.n_jobs == 3
 
 
-# ---------------------------------------------------------- JSPLIB oracles
 def _has(name: str) -> bool:
     return (jsplib.fixture_dir() / name).exists() and (
         jsplib.fixture_dir() / "instances.json"

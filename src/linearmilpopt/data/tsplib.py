@@ -1,13 +1,4 @@
-"""TSPLIB 95 and CVRPLIB instances (Reinelt 1991; Augerat et al. 1995).
-
-Both libraries use the TSPLIB file format: ``KEY : VALUE`` header lines
-followed by sections (``NODE_COORD_SECTION``, ``EDGE_WEIGHT_SECTION``,
-``DEMAND_SECTION``, ``DEPOT_SECTION``, ``TOUR_SECTION``). Distances follow the
-TSPLIB specification exactly - in particular they are **rounded to integers**
-(``EUC_2D`` uses nearest-integer rounding, ``ATT`` a pseudo-Euclidean rule,
-``GEO`` great circles on an idealised sphere) - otherwise published optima are
-not reproducible.
-"""
+"""TSPLIB 95 and CVRPLIB instances (Reinelt 1991; Augerat et al. 1995)."""
 
 from __future__ import annotations
 
@@ -64,15 +55,15 @@ class TsplibProblem:
     """A parsed TSPLIB / CVRPLIB file (nodes are 0-based)."""
 
     name: str
-    kind: str  # "TSP" or "CVRP"
-    distances: FloatArray  # (n, n), integer-valued per the TSPLIB rules
-    coords: FloatArray | None = None  # (n, 2) node or display coordinates
+    kind: str
+    distances: FloatArray
+    coords: FloatArray | None = None
     edge_weight_type: str = ""
     comment: str = ""
-    demand: FloatArray | None = None  # CVRP
-    capacity: float | None = None  # CVRP
-    depot: int | None = None  # CVRP
-    vehicles: int | None = None  # CVRP, from VEHICLES or the "-kN" name suffix
+    demand: FloatArray | None = None
+    capacity: float | None = None
+    depot: int | None = None
+    vehicles: int | None = None
 
     @property
     def dimension(self) -> int:
@@ -81,6 +72,7 @@ class TsplibProblem:
 
 
 def _split(text: str) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """Separate TSPLIB headers from data sections."""
     header: dict[str, str] = {}
     sections: dict[str, list[str]] = {}
     current: str | None = None
@@ -109,6 +101,7 @@ def _split(text: str) -> tuple[dict[str, str], dict[str, list[str]]]:
 
 
 def _nint(x: FloatArray) -> FloatArray:
+    """Round distances using the TSPLIB convention."""
     return np.floor(x + 0.5)
 
 
@@ -128,7 +121,7 @@ def euclidean_distances(coords: FloatArray, rule: str = "EUC_2D") -> FloatArray:
 
 
 def geo_distances(coords: FloatArray) -> FloatArray:
-    """TSPLIB ``GEO`` distances; coordinates are ``DDD.MM`` (degrees.minutes)."""
+    """Compute distances using the TSPLIB geographic convention."""
     pi, radius = 3.141592, 6378.388
     deg = np.trunc(coords)
     rad = pi * (deg + 5.0 * (coords - deg) / 3.0) / 180.0
@@ -172,11 +165,7 @@ def explicit_distances(values: list[float], n: int, fmt: str) -> FloatArray:
 
 
 def parse_tsplib(text: str) -> TsplibProblem:
-    """Parse a ``.tsp`` or ``.vrp`` file.
-
-    Raises:
-        ValueError: On unsupported or inconsistent content.
-    """
+    """Parse a ``.tsp`` or ``.vrp`` file."""
     header, sections = _split(text)
     name = header.get("NAME", "unnamed")
     kind = header.get("TYPE", "TSP").split()[0].upper()
@@ -186,13 +175,14 @@ def parse_tsplib(text: str) -> TsplibProblem:
     rule = header.get("EDGE_WEIGHT_TYPE", "").upper()
 
     def node_table(section: str) -> FloatArray | None:
+        """Read a coordinate section in node order."""
         if section not in sections:
             return None
         vals = np.asarray(sections[section], dtype=np.float64)
         if vals.size != 3 * n:
             raise ValueError(f"{name}: {section} needs {3 * n} numbers, got {vals.size}")
         table = vals.reshape(n, 3)
-        order = np.argsort(table[:, 0])  # node ids may be unsorted
+        order = np.argsort(table[:, 0])
         return table[order, 1:]
 
     coords = node_table("NODE_COORD_SECTION")
@@ -257,11 +247,7 @@ def parse_tour(text: str) -> list[int]:
 
 
 def parse_cvrp_solution(text: str) -> tuple[list[list[int]], float | None]:
-    """Routes (customer node indices, depot = 0 excluded) and cost from a CVRPLIB ``.sol``.
-
-    CVRPLIB numbers customers 1..n-1 with the depot as 0, which coincides with
-    0-based node indices of the ``.vrp`` file when the depot is node 1.
-    """
+    """Read customer routes and total cost from a CVRPLIB solution."""
     routes = [
         [int(v) for v in m.group(1).split()]
         for m in re.finditer(r"^\s*Route\s*#\s*\d+\s*:\s*(.*)$", text, re.MULTILINE | re.IGNORECASE)
@@ -282,11 +268,7 @@ def fixture_dir(library: str) -> Path:
 
 
 def fetch_tsplib_file(filename: str) -> str:
-    """Text of a TSPLIB file from the first mirror that serves it.
-
-    Raises:
-        DownloadError: If no mirror has the file (the last error is reported).
-    """
+    """Text of a TSPLIB file from the first mirror that serves it."""
     from linearmilpopt.data.download import DownloadError
 
     errors = []
@@ -326,7 +308,7 @@ def snapshot_tsplib(
                 raise
             continue
         if suffix == ".tsp":
-            parse_tsplib(text)  # refuse malformed files
+            parse_tsplib(text)
         else:
             parse_tour(text)
         (target / filename).write_text(text, encoding="ascii")

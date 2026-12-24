@@ -38,6 +38,7 @@ class CityTransportParams(_Params):
 
 
 def _cities(inst: InstanceSettings, n: int) -> list[geonames.City]:
+    """Load the requested cities for the instance."""
     if inst.id == "fixture":
         cities = geonames.load_fixture()
     elif inst.id == "live":
@@ -203,11 +204,7 @@ def load_jobshop_instance(inst: InstanceSettings) -> JobShopInstance:
 
 
 def model_from_config(cfg: RunConfig) -> OptimizationModel[Any, Any, Any]:
-    """Instantiate the model a config describes.
-
-    Raises:
-        NotImplementedError: For problem classes scheduled for later phases.
-    """
+    """Instantiate the model a config describes."""
     if cfg.problem.kind is ProblemKind.TRANSPORT:
         return TransportModel(
             load_transport_instance(cfg.instance), cfg.model, name=cfg.problem.name

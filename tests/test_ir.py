@@ -30,7 +30,7 @@ def test_builder_assembles_blocks_in_order() -> None:
 
     assert (lm.num_vars, lm.num_constrs, lm.num_nonzeros) == (8, 2, 8)
     assert y.slice == slice(6, 8)
-    np.testing.assert_array_equal(lm.lb[y.slice], [0, 0])  # binaries clipped to [0, 1]
+    np.testing.assert_array_equal(lm.lb[y.slice], [0, 0])
     np.testing.assert_array_equal(lm.ub[y.slice], [1, 1])
     assert lm.is_mip and lm.c0 == 4.0
     assert lm.var_names()[:2] == ["x[0,0]", "x[0,1]"] and lm.var_names()[-1] == "y[1]"

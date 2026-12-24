@@ -30,6 +30,7 @@ BackendOpt = Annotated[
 
 
 def _load(path: Path, **solver_overrides: Any) -> RunConfig:
+    """Load a run configuration with solver overrides."""
     try:
         cfg = load_config(path)
     except ConfigError as exc:
@@ -42,6 +43,7 @@ def _load(path: Path, **solver_overrides: Any) -> RunConfig:
 
 
 def _build_model(cfg: RunConfig) -> OptimizationModel[Any, Any, Any]:
+    """Build the model selected by the run configuration."""
     from linearmilpopt.problems.registry import model_from_config
 
     try:
@@ -52,6 +54,7 @@ def _build_model(cfg: RunConfig) -> OptimizationModel[Any, Any, Any]:
 
 
 def _summary_table(result: Result[Any]) -> Table:
+    """Format the solve summary for the terminal."""
     s = result.summary()
     table = Table(title=f"{s['name']} ({s['kind']})", show_header=False, box=None, pad_edge=False)
     table.add_column(style="dim")
@@ -77,12 +80,14 @@ def _summary_table(result: Result[Any]) -> Table:
 
 
 def _figures(model: OptimizationModel[Any, Any, Any], result: Result[Any], dark: bool) -> list[Any]:
+    """Create the solution figures for the report."""
     from linearmilpopt.viz import figures_for
 
     return figures_for(model.kind.value, model.data, result.solution, dark=dark)
 
 
 def _report_module() -> Any:
+    """Load the optional report renderer."""
     try:
         from linearmilpopt.viz import report
     except ImportError as exc:
@@ -265,7 +270,7 @@ def variants(
     )
     for col in headers:
         if col == "variant":
-            table.add_column(col, justify="left", no_wrap=True)  # names stay readable
+            table.add_column(col, justify="left", no_wrap=True)
         else:
             table.add_column(col, justify="right", overflow="fold")
     for r in results:

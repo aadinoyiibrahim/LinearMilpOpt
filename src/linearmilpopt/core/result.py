@@ -36,10 +36,7 @@ class ProgressPoint:
 
 @dataclass(frozen=True, eq=False)
 class Cut:
-    """A single linear constraint ``sum(coefs * x[cols]) sense rhs``.
-
-    added during the solve.
-    """
+    """A single linear constraint ``sum(coefs * x[cols]) sense rhs``."""
 
     cols: IntArray
     coefs: FloatArray
@@ -57,13 +54,10 @@ class Cut:
 
 
 class ProgressRecorder:
-    """Collect incumbent/bound changes from a solver callback (deduplicated).
-
-    Values whose magnitude is at least ``infinity`` (e.g. ``GRB.INFINITY`` or
-    ``inf``) are stored as ``None`` - "no incumbent yet" / "no bound yet".
-    """
+    """Collect incumbent/bound changes from a solver callback (deduplicated)."""
 
     def __init__(self, infinity: float = float("inf")) -> None:
+        """Initialise progress tracking with the solver's infinity threshold."""
         self.infinity = infinity
         self.points: list[ProgressPoint] = []
 
@@ -81,13 +75,7 @@ LazyOracle = Callable[[FloatArray], Sequence[Cut]]
 
 @dataclass(frozen=True, eq=False)
 class RawSolution:
-    """What a backend returns: status, primal/dual vectors and statistics.
-
-    Dual sign convention (shared by Gurobi and HiGHS, checked in the tests):
-    for a minimisation, duals of ``>=`` rows are non-negative and of ``<=`` rows
-    non-positive; signs flip for maximisation. Reduced costs are
-    ``c - A^T y``.
-    """
+    """What a backend returns: status, primal/dual vectors and statistics."""
 
     status: SolveStatus
     backend: str

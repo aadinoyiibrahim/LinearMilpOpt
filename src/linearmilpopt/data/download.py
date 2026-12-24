@@ -17,7 +17,7 @@ class DownloadError(RuntimeError):
 
 
 def cache_dir() -> Path:
-    """Directory for downloaded data: ``$LINEARMILPOPT_DATA_DIR`` or ``~/.cache/linearmilpopt``."""
+    """Locate the download cache."""
     root = os.environ.get("LINEARMILPOPT_DATA_DIR")
     path = Path(root) if root else Path.home() / ".cache" / "linearmilpopt"
     path.mkdir(parents=True, exist_ok=True)
@@ -41,14 +41,7 @@ def fetch(
     force: bool = False,
     timeout: float = 60.0,
 ) -> Path:
-    """Download ``url`` into the cache (once) and return the local path.
-
-    The file is written to ``<name>.part`` and renamed only after the optional
-    checksum matches, so an interrupted download never leaves a corrupt file.
-
-    Raises:
-        DownloadError: On network failure or checksum mismatch.
-    """
+    """Download ``url`` into the cache (once) and return the local path."""
     target = cache_dir() / (filename or url.rsplit("/", 1)[-1])
     if target.exists() and not force and (sha256 is None or sha256sum(target) == sha256):
         return target

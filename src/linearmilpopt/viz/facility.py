@@ -10,11 +10,11 @@ from linearmilpopt.viz import maps
 from linearmilpopt.viz.mip import mip_progress
 from linearmilpopt.viz.theme import palette, sequential_scale, template
 
-FACILITY, CUSTOMER = 0, 1  # categorical slots: identity colours shared across figures
+FACILITY, CUSTOMER = 0, 1
 
 
 def facility_map(inst: FacilityInstance, sol: FacilitySolution, *, dark: bool = False) -> go.Figure:
-    """Open/closed sites, customers and assignments on a map (geographic instances only)."""
+    """Map facility status and customer assignments."""
     if inst.facility_xy is None or inst.customer_xy is None:
         raise ValueError("instance has no coordinates")
     p = palette(dark)
@@ -23,6 +23,7 @@ def facility_map(inst: FacilityInstance, sol: FacilitySolution, *, dark: bool = 
     trace = go.Scattergeo if geo else go.Scatter
 
     def xy(points: np.ndarray) -> dict[str, np.ndarray]:
+        """Map facility and customer coordinates to plot axes."""
         if german:
             points = maps.project(points)
         return (
@@ -116,6 +117,7 @@ def facility_map(inst: FacilityInstance, sol: FacilitySolution, *, dark: bool = 
 
 
 def _open_order(inst: FacilityInstance, sol: FacilitySolution) -> np.ndarray:
+    """Order open facilities by capacity utilisation."""
     idx = np.flatnonzero(sol.open)
     return idx[np.argsort(sol.load(inst.demand)[idx] / inst.capacity[idx])]
 

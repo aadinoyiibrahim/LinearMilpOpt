@@ -38,9 +38,8 @@ SOURCE_LABELS = {
 RESTRICTED_LIMIT = 2000
 
 
-# ------------------------------------------------------------------- presets
 def config_dir() -> Path:
-    """Where preset configs live: ``$LINEARMILPOPT_CONFIG_DIR``, ``./configs`` or the repo's."""
+    """Find the preset configuration directory."""
     env = os.environ.get("LINEARMILPOPT_CONFIG_DIR")
     if env:
         return Path(env)
@@ -51,7 +50,7 @@ def config_dir() -> Path:
 
 
 def presets(kind: ProblemKind, folder: Path | None = None) -> dict[str, RunConfig]:
-    """Valid preset configs for ``kind``, keyed by file name (invalid files are skipped)."""
+    """Load valid presets for the selected problem."""
     from linearmilpopt.core.config import ConfigError, load_config
 
     out: dict[str, RunConfig] = {}
@@ -91,6 +90,7 @@ class WidgetSpec:
 
 
 def _bounds(meta: list[Any]) -> tuple[float | None, float | None]:
+    """Extract numeric limits from field metadata."""
     lo = hi = None
     for m in meta:
         for attr, is_lo, strict in (
@@ -157,11 +157,7 @@ def build_config(
     options: dict[str, Any] | None = None,
     solver: dict[str, Any] | None = None,
 ) -> RunConfig:
-    """Assemble and validate a run configuration from UI state.
-
-    Raises:
-        ValueError: With a readable message if any section is invalid.
-    """
+    """Assemble and validate a run configuration from UI state."""
     params = dict(params or {})
     options = dict(options or {})
     try:
@@ -183,6 +179,7 @@ def build_config(
 
 
 def _toml_value(value: Any) -> str:
+    """Format a configuration value as TOML."""
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int | float):
@@ -191,11 +188,12 @@ def _toml_value(value: Any) -> str:
 
 
 def to_toml(cfg: RunConfig) -> str:
-    """Serialise a config so that ``linearmilpopt solve`` reproduces the dashboard run."""
+    """Export a dashboard run as a reproducible TOML configuration."""
     data = cfg.model_dump(mode="json", exclude_none=True)
     lines: list[str] = ["# Exported from the linearmilpopt dashboard", ""]
 
     def table(name: str, values: dict[str, Any]) -> None:
+        """Append a configuration table to the TOML output."""
         scalars = {k: v for k, v in values.items() if not isinstance(v, dict)}
         nested = {k: v for k, v in values.items() if isinstance(v, dict)}
         if scalars or not nested:
@@ -235,7 +233,7 @@ def build_model(cfg: RunConfig) -> Outcome:
 
 
 def solve(cfg: RunConfig, backend: str | None = None) -> Outcome:
-    """Build and solve; licence limits and data errors become messages."""
+    """Solve the model and report licence or data errors."""
     from linearmilpopt.solvers import LicenseLimitError
 
     built = build_model(cfg)
@@ -280,7 +278,7 @@ def backend_row(cfg: RunConfig, name: str) -> dict[str, Any]:
 
 
 def compare_backends(cfg: RunConfig) -> list[dict[str, Any]]:
-    """Solve with every installed backend; one row per backend."""
+    """Compare results across installed solvers."""
     return [backend_row(cfg, name.value) for name in available_backends()]
 
 

@@ -56,7 +56,7 @@ def test_config_is_immutable(write_toml: WriteToml) -> None:
 @pytest.mark.parametrize(
     ("extra", "fragment"),
     [
-        ("[solver]\ntime_limt = 5\n", "time_limt"),  # typo -> rejected, not ignored
+        ("[solver]\ntime_limt = 5\n", "time_limt"),
         ("[solver]\ntime_limit = -1\n", "time_limit"),
         ("[solver]\nmip_gap = 2.0\n", "mip_gap"),
         ('[solver]\nbackend = "cplex"\n', "backend"),
@@ -77,9 +77,9 @@ def test_unknown_problem_kind_is_rejected(write_toml: WriteToml) -> None:
 @pytest.mark.parametrize(
     "instance",
     [
-        '[instance]\nsource = "tsplib"\n',  # source without id
-        '[instance]\nsource = "tsplib"\nid = "x"\npath = "a.tsp"\n',  # both origins
-        "[instance]\nseed = 1\n",  # neither origin
+        '[instance]\nsource = "tsplib"\n',
+        '[instance]\nsource = "tsplib"\nid = "x"\npath = "a.tsp"\n',
+        "[instance]\nseed = 1\n",
     ],
 )
 def test_instance_origin_must_be_unambiguous(write_toml: WriteToml, instance: str) -> None:

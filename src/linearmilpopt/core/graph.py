@@ -1,14 +1,4 @@
-r"""Graph helpers for routing models: edge indexing, components, minimum cuts.
-
-Symmetric routing models use one variable per undirected edge
-:math:`e = \{i, j\}`, :math:`i < j`, stored in row-major upper-triangular order.
-:class:`EdgeIndex` maps between edges, node pairs and cut sets
-:math:`\delta(S) = \{\{i, j\} : i \in S, j \notin S\}`.
-
-Separation of subtour-elimination constraints
-:math:`x(\delta(S)) \ge 2` needs a global minimum cut of the support graph
-weighted by :math:`x`; :func:`min_cut_phases` implements Stoer & Wagner (1997).
-"""
+"""Graph helpers for routing models: edge indexing, components, minimum cuts."""
 
 from __future__ import annotations
 
@@ -35,6 +25,7 @@ class EdgeIndex:
     _ids: npt.NDArray[np.int64] = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
+        """Index the edges of the complete undirected graph."""
         if self.n < 2:
             raise ValueError("need at least two nodes")
         i, j = np.triu_indices(self.n, k=1)
@@ -88,14 +79,7 @@ def components(w: FloatArray, eps: float = 1e-6) -> list[IntArray]:
 
 
 def min_cut_phases(w: FloatArray) -> list[tuple[float, IntArray]]:
-    """All "cut-of-the-phase" values of Stoer-Wagner on a dense symmetric weight matrix.
-
-    The minimum over the returned cuts is a global minimum cut. Returning every
-    phase cut lets a separator add several violated cuts per round.
-
-    Returns:
-        ``(value, nodes_on_one_side)`` for each of the ``n - 1`` phases.
-    """
+    """Compute the cut values of successive Stoer-Wagner phases."""
     n = w.shape[0]
     weights = np.array(w, dtype=np.float64, copy=True)
     np.fill_diagonal(weights, 0.0)

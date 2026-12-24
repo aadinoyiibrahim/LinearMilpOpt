@@ -1,8 +1,4 @@
-"""Construction and improvement heuristics used as MIP starts.
-
-A good incumbent from the start lets branch-and-bound prune immediately; these
-classical heuristics are cheap and usually within a few percent of optimal.
-"""
+"""Construction and improvement heuristics used as MIP starts."""
 
 from __future__ import annotations
 

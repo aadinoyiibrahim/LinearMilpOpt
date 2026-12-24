@@ -1,8 +1,4 @@
-"""Discovery of installed solver backends.
-
-The concrete ``SolverBackend`` protocol and its Gurobi/HiGHS implementations
-arrive in Phase 1; this module only answers "what can I run here?".
-"""
+"""Discovery of installed solver backends."""
 
 from __future__ import annotations
 
@@ -43,11 +39,7 @@ def available_backends() -> dict[BackendName, str]:
 
 
 def resolve_backend(requested: BackendName) -> BackendName:
-    """Turn a requested backend (possibly ``auto``) into a concrete installed one.
-
-    Raises:
-        BackendUnavailableError: If nothing suitable is installed.
-    """
+    """Turn a requested backend (possibly ``auto``) into a concrete installed one."""
     if requested is not BackendName.AUTO:
         if not is_available(requested):
             raise BackendUnavailableError(
