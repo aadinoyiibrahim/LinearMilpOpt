@@ -139,9 +139,18 @@ def check_dashboard(page: Page, url: str) -> None:
             )
             charts = main.locator(".js-plotly-plot:visible")
             assert charts.count() >= 2
+            metrics = main.get_by_test_id("stMetric")
+            assert metrics.count() == 4
+            assert main.locator(".lmo-status .verified").is_visible()
+            assert metrics.evaluate_all("""items => items.every(item => {
+                const value = item.querySelector('[data-testid="stMetricValue"] > div');
+                return value && value.scrollWidth <= value.clientWidth + 1;
+            })"""), (mode, width, "clipped metric")
+            if width == 1440:
+                main.get_by_text("Solver details", exact=True).click()
+                page.get_by_text("Best bound", exact=False).first.wait_for()
+                page.keyboard.press("Escape")
             if width == 390:
-                metrics = main.get_by_test_id("stMetric")
-                assert metrics.count() == 4
                 assert metrics.evaluate_all("""items => {
                     const ys = items.map(el=>Math.round(el.getBoundingClientRect().top));
                     return new Set(ys).size === 2;

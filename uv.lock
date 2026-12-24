@@ -976,7 +976,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.7" },
     { name = "rich", specifier = ">=13.7" },
     { name = "scipy", specifier = ">=1.11" },
-    { name = "streamlit", marker = "extra == 'app'", specifier = ">=1.35" },
+    { name = "streamlit", marker = "extra == 'app'", specifier = ">=1.64" },
     { name = "typer", specifier = ">=0.12" },
 ]
 provides-extras = ["gurobi", "highs", "viz", "app", "all"]

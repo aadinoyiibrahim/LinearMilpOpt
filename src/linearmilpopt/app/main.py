@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,13 @@ import pandas as pd
 import streamlit as st
 
 from linearmilpopt.app import logic
-from linearmilpopt.app.appearance import ASSETS, page_header, sidebar_logo, stylesheet
+from linearmilpopt.app.appearance import (
+    ASSETS,
+    page_header,
+    sidebar_logo,
+    status_badges,
+    stylesheet,
+)
 from linearmilpopt.core.backends import available_backends
 from linearmilpopt.core.config import ProblemKind, RunConfig
 
@@ -106,13 +113,17 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
     prefix = f"{kind.value}:{source}:{instance_id}"
     summary = sb.empty() if kind == ProblemKind.CVRP else None
     specs = logic.widget_specs(logic.params_model(kind, source))
-    parameters = sb.expander("Instance settings") if specs or source == "synthetic" else None
+    parameters = (
+        sb.expander("Instance settings", icon=":material/dataset:")
+        if specs or source == "synthetic"
+        else None
+    )
     matches = {
         name: cfg
         for name, cfg in configs.items()
         if cfg.instance.source == source and cfg.instance.id == instance_id
     }
-    with sb.expander("Model settings"):
+    with sb.expander("Model settings", icon=":material/schema:"):
         base = next(iter(matches.values()), None)
         if len(matches) > 1:
 
@@ -150,7 +161,7 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
                 specs, dict(base.instance.params) if base else {}, f"{prefix}:params"
             )
 
-    with sb.expander("Solver settings"):
+    with sb.expander("Solver settings", icon=":material/tune:"):
         backends = ["auto", *(b.value for b in available_backends())]
         default_backend = base.solver.backend.value if base else "auto"
         backend = st.selectbox(
@@ -173,6 +184,8 @@ def sidebar() -> tuple[ProblemKind, RunConfig | None, bool]:
         if any(native.values()):
             st.caption(f"Native solver parameters: {json.dumps(native)}")
 
+    sb.button("Solve", width="stretch", type="primary", key="solve", icon=":material/play_arrow:")
+    sb.markdown("**Display**")
     dark = sb.toggle("Dark mode", value=False, key="dark")
     try:
         cfg = logic.build_config(
@@ -216,7 +229,12 @@ def chart(fig: Any, dark: bool) -> None:
     from linearmilpopt.viz.theme import palette
 
     surface = palette(dark).surface
-    fig.update_layout(paper_bgcolor=surface, plot_bgcolor=fig.layout.plot_bgcolor or surface)
+    fig.update_layout(
+        title_font_size=16,
+        legend_font_size=12,
+        paper_bgcolor=surface,
+        plot_bgcolor=fig.layout.plot_bgcolor or surface,
+    )
     st.plotly_chart(
         fig,
         width="stretch",
@@ -246,17 +264,102 @@ def _fmt(value: Any) -> str:
     if value is None:
         return "—"
     if isinstance(value, float):
+        if not math.isfinite(value):
+            return "—"
         if abs(value - round(value)) < 1e-6 * max(1.0, abs(value)):
             return f"{round(value):,}"
         return f"{value:,.3f}"
     return str(value)
 
 
+def solution_metrics(kind: ProblemKind, inst: Any, sol: Any, s: dict[str, Any]) -> None:
+    """Show the four measurements most relevant to the selected problem."""
+    cards = iter(st.columns(4, gap="small"))
+
+    def card(label: str, value: str, icon: str, help_text: str | None = None) -> None:
+        """Render a labelled measurement in the next card."""
+        next(cards).metric(label, value, icon=f":material/{icon}:", help=help_text)
+
+    gap = "—" if s["gap"] is None else f"{100 * s['gap']:.3g}%"
+    runtime = f"{s['runtime_s']:.3g} s"
+    if kind == ProblemKind.TRANSPORT:
+        shipped, capacity = sol.flow.sum(), inst.supply.sum()
+        card("Total cost", _fmt(s["objective"]), "payments", f"{inst.cost_unit} × units shipped")
+        unit = "" if inst.cost_unit == "distance" else f" {inst.cost_unit}"
+        card(
+            "Mean distance",
+            f"{sol.total_cost / shipped:,.1f}{unit}" if shipped else "—",
+            "distance",
+            "Weighted by shipment volume",
+        )
+        card("Capacity used", f"{shipped / capacity:.1%}" if capacity else "—", "speed")
+        card("Active routes", f"{len(sol.routes())} / {sol.flow.size}", "route")
+    elif kind == ProblemKind.FACILITY_LOCATION:
+        from linearmilpopt.problems.facility import TOL
+
+        capacity = inst.capacity[sol.open].sum()
+        served = (sol.assignment.sum(axis=0) >= 1 - TOL).sum()
+        card("Total cost", _fmt(sol.total_cost), "payments")
+        card("Open facilities", f"{sol.open.sum()} / {len(sol.open)}", "warehouse")
+        card(
+            "Capacity used",
+            f"{sol.load(inst.demand).sum() / capacity:.1%}" if capacity else "—",
+            "speed",
+            "Share of capacity at open facilities",
+        )
+        card("Customers served", _fmt(served), "groups")
+    elif kind == ProblemKind.JOB_SHOP:
+        card("Makespan", _fmt(sol.makespan), "schedule")
+        card("Machines", _fmt(inst.n_machines), "precision_manufacturing")
+        card("Operations", _fmt(inst.n_jobs * inst.n_ops), "checklist")
+        card("Runtime", runtime, "timer")
+    else:
+        unit = "" if inst.unit == "distance" else f" {inst.unit}"
+        if kind == ProblemKind.CVRP:
+            used = len(sol.routes)
+            card("Total distance", _fmt(sol.total_cost) + unit, "distance")
+            card("Vehicles used", f"{used} / {inst.vehicles}", "local_shipping")
+            card(
+                "Capacity used",
+                f"{sum(sol.loads) / (used * inst.capacity):.1%}" if used else "—",
+                "speed",
+                "Share of capacity on dispatched vehicles",
+            )
+        else:
+            card("Tour length", _fmt(sol.length) + unit, "route")
+            card("Cities", _fmt(inst.n), "location_city")
+            card("Runtime", runtime, "timer")
+        card("Optimality gap", gap, "percent")
+
+
+def solver_status(kind: ProblemKind, result: Any, s: dict[str, Any]) -> None:
+    """Separate solver termination from independent solution validation."""
+    status = s["status"]
+    valid = result.solution is not None and not result.violations
+    with st.container(horizontal=True, vertical_alignment="center", key="run_status"):
+        st.html(status_badges(status, valid), width="content")
+        details = result.raw.backend
+        if kind not in (ProblemKind.TSP, ProblemKind.JOB_SHOP) or result.solution is None:
+            details += f" · {s['runtime_s']:.3g} s"
+        st.caption(details, width="content")
+        with st.popover("Solver details", icon=":material/tune:"):
+            st.write(f"**{s['backend']}**")
+            for label, field in (
+                ("Objective", "objective"),
+                ("Best bound", "bound"),
+                ("Nodes", "nodes"),
+                ("Iterations", "iterations"),
+            ):
+                st.write(f"{label} · {_fmt(s[field])}")
+            if s["gap"] is not None:
+                st.write(f"Optimality gap · {100 * s['gap']:.3g}%")
+            if valid:
+                st.caption("All constraints re-checked against the instance data.")
+
+
 def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> None:
     """Solve button, KPIs, validation status, figures and downloads."""
-    if st.sidebar.button(
-        "Solve", width="stretch", type="primary", key="solve", icon=":material/play_arrow:"
-    ):
+    if st.session_state["solve"]:
         with st.spinner("Solving ..."):
             st.session_state["result:solve"] = (key, logic.solve(cfg))
     outcome = stored_result("solve", key)
@@ -268,46 +371,19 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
         return
     result = outcome.result
     s = result.summary()
-    transport = kind == ProblemKind.TRANSPORT and result.solution is not None
-    if transport:
-        inst, sol = outcome.model.data, result.solution
-        shipped = sol.flow.sum()
-        capacity = inst.supply.sum()
-        average = sol.total_cost / shipped if shipped else None
-        cols = st.columns(4)
-        cols[0].metric("Objective", _fmt(s["objective"]), help=f"{inst.cost_unit} · units")
-        cols[1].metric(
-            "Mean distance",
-            f"{average:,.1f} {inst.cost_unit}" if average is not None else "—",
-            help="Weighted by shipment volume",
-        )
-        cols[2].metric("Capacity used", f"{shipped / capacity:.1%}" if capacity else "—")
-        cols[3].metric("Active routes", f"{len(sol.routes())} / {sol.flow.size}")
-
-    else:
-        cols = st.columns(6)
-        cols[0].metric("Status", s["status"])
-        cols[1].metric("Objective", _fmt(s["objective"]))
-        cols[2].metric("Gap", "—" if s["gap"] is None else f"{100 * s['gap']:.3g}%")
-        cols[3].metric("Runtime", f"{s['runtime_s']:.3g} s")
-        cols[4].metric("Nodes", f"{s['nodes']:,}")
-        cols[5].metric("Backend", result.raw.backend, help=f"version {result.raw.backend_version}")
+    inst, sol = outcome.model.data, result.solution
+    transport = kind == ProblemKind.TRANSPORT
+    if sol is not None:
+        solution_metrics(kind, inst, sol, s)
+    solver_status(kind, result, s)
     if s.get("reference") is not None:
         dev = s["reference_gap"]
         deviation = f" · deviation {dev:.2e}" if dev is not None else ""
         st.caption(f"Published optimum **{s['reference']:,g}**{deviation}")
     if result.violations:
         st.error("Independent validation failed:\n\n- " + "\n- ".join(result.violations[:10]))
-    elif result.solution is not None:
-        st.success(
-            (
-                f"{s['status']} · {result.raw.backend} · {s['runtime_s']:.3g} s · Solution re-checked"
-                if transport
-                else "Solution re-checked against the raw data. All constraints hold."
-            ),
-            icon=":material/verified:",
-        )
-    if result.solution is None:
+    if sol is None:
+        st.warning("No solution available for this run.")
         return
 
     from linearmilpopt.viz import figures_for
@@ -316,7 +392,7 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
     if getattr(outcome.model.data, "region", None) == "DE":
         from linearmilpopt.viz.maps import set_layers
 
-        with st.sidebar.expander("Map layers"):
+        with st.sidebar.expander("Map layers", icon=":material/layers:"):
             labels = st.checkbox("City labels", True, key="map_labels")
             states = st.checkbox("State boundaries", True, key="map_states")
         for fig in figures:
@@ -397,15 +473,12 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
         network, loads = st.columns([1.45, 1])
         with network:
             route_map = deepcopy(figures[0])
-            route_map.update_layout(height=625 if inst.region == "DE" else 485)
+            route_map.update_layout(
+                title_text="Vehicle routes", height=625 if inst.region == "DE" else 485
+            )
             chart(route_map, dark)
         with loads:
             chart(figures[1], dark)
-            used = len(sol.routes)
-            st.caption(
-                f"{used} of {inst.vehicles} vehicles used · "
-                f"{sum(sol.loads) / (used * inst.capacity):.1%} of dispatched capacity"
-            )
         for fig in figures[2:]:
             chart(fig, dark)
     else:
@@ -418,7 +491,8 @@ def show_solution(kind: ProblemKind, cfg: RunConfig, key: str, dark: bool) -> No
     if transport:
         kpis.pop("Gap", None)
         kpis["Active routes"] = len(sol.routes())
-        kpis["Capacity used"] = f"{shipped / capacity:.1%}" if capacity else "—"
+        capacity = inst.supply.sum()
+        kpis["Capacity used"] = f"{sol.flow.sum() / capacity:.1%}" if capacity else "—"
     with tempfile.TemporaryDirectory() as tmp:
         path = write_report(
             Path(tmp) / "report.html", f"{cfg.problem.name} · {kind.value}", figures,
@@ -633,7 +707,7 @@ def main() -> None:
     """Draw the page."""
     kind, cfg, dark = sidebar()
     st.html(stylesheet(dark))
-    with st.sidebar.expander("Figure downloads"):
+    with st.sidebar.expander("Figure downloads", icon=":material/download:"):
         st.selectbox(
             "Camera format",
             ["png", "svg"],

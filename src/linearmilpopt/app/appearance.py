@@ -38,6 +38,14 @@ def page_header(title: str, dataset: str, variables: int, constraints: int) -> s
     </div>"""
 
 
+def status_badges(status: str, valid: bool) -> str:
+    """Distinguish the termination reason from a verified solution."""
+    tone = "optimal" if valid and status == "optimal" else "limited" if valid else "error"
+    label = escape(status.replace("_", " ").capitalize())
+    verified = '<span class="verified">✓ Solution verified</span>' if valid else ""
+    return f'<div class="lmo-status"><span class="{tone}">{label}</span>{verified}</div>'
+
+
 def stylesheet(dark: bool) -> str:
     """Return CSS without changing global Streamlit settings for other users."""
     p = palette(dark)
@@ -118,14 +126,48 @@ def stylesheet(dark: bool) -> str:
     [data-testid="stCode"] pre, [data-testid="stCode"] code,
     [data-testid="stCode"] span {{background:{p.page} !important;color:{p.ink_secondary} !important;}}
     [data-testid="stDataFrame"] {{filter:{table_filter};}}
-    @media (max-width: 640px) {{
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{gap:0.72rem;}}
+    [data-testid="stSidebar"] summary {{min-height:38px;}}
+    [data-testid="stSidebar"] button[kind="primary"] {{margin:4px 0;}}
+    [role="tablist"] {{gap:6px;}}
+    [role="tab"] {{padding:0 12px;border-radius:8px 8px 0 0;}}
+    [role="tab"][aria-selected="true"] {{background:{p.land};}}
+    [role="tab"][aria-selected="true"] p {{font-weight:600;}}
+    [data-baseweb="tab-highlight"] {{background-color:{p.flow};}}
+    [data-testid="stMetric"] {{
+      padding:12px 16px;background:{p.page};border:1px solid {p.grid};border-radius:12px;
+      font-variant-numeric:tabular-nums;container-type:inline-size;
+    }}
+    [data-testid="stMetricLabel"] {{color:{p.ink_secondary};}}
+    [data-testid="stMetricLabel"] [data-testid="stIconMaterial"] {{color:{p.customer} !important;}}
+    [data-testid="stMetricValue"], [data-testid="stMetricValue"] > div {{
+      font-size:clamp(18px,14cqw,29px);font-weight:600;letter-spacing:-.025em;
+    }}
+    .lmo-status {{display:flex;flex-wrap:wrap;gap:8px;font-size:13px;font-weight:600;}}
+    .lmo-status span {{padding:3px 9px;border-radius:6px;white-space:nowrap;
+      background:color-mix(in srgb,currentColor 10%,transparent);}}
+    .lmo-status .optimal {{color:{"#64e0ba" if dark else "#006b53"};}}
+    .lmo-status .verified {{color:{"#99c9ff" if dark else "#185296"};}}
+    .lmo-status .limited {{color:{"#ffca73" if dark else "#884500"};}}
+    .lmo-status .error {{color:{"#ffa7a7" if dark else "#a41f30"};}}
+    .st-key-run_status {{gap:10px;}}
+    .st-key-run_status [data-testid="stCaptionContainer"] p {{color:{p.ink_secondary};}}
+    [data-testid="stMetric"] svg {{color:{p.ink_secondary} !important;}}
+    .st-key-run_status button {{font-size:13px;min-height:30px;background:{p.surface};
+       color:{p.ink_secondary};border-color:{p.axis};}}
+    [data-testid="stPopoverBody"] {{background:{p.surface};color:{p.ink};}}
+    @media (max-width: 1050px) {{
       [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) {{
         display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0.6rem;
       }}
       [data-testid="stColumn"]:has([data-testid="stMetric"]) {{
         width:100% !important;min-width:0 !important;
       }}
-      [data-testid="stMetricValue"] {{font-size:clamp(18px,5.6vw,26px);}}
-      [data-testid="stMetricValue"] > div {{font-size:inherit;}}
+    }}
+    @media (max-width: 640px) {{
+      [data-testid="stMetric"] {{padding:9px 10px;}}
+      [data-testid="stMetricLabel"] p {{font-size:13px;}}
+      [role="tab"] {{padding:0 6px;}}
+      [role="tab"] p {{font-size:13px;}}
     }}
     </style>"""

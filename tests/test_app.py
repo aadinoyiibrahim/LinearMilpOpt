@@ -128,8 +128,14 @@ def test_page_solves_every_problem(app, kind: str) -> None:  # type: ignore[no-u
     app.selectbox(key=f"source:{kind}").set_value("synthetic").run()
     app.button(key="solve").click().run()
     assert not app.exception, app.exception
-    assert any("re-checked" in s.value for s in app.success)
-    assert [m for m in app.metric if m.label == "Objective"]
+    assert any("re-checked" in s.value for s in app.caption)
+    assert [m.label for m in app.metric] == {
+        "transport": ["Total cost", "Mean distance", "Capacity used", "Active routes"],
+        "facility_location": ["Total cost", "Open facilities", "Capacity used", "Customers served"],
+        "job_shop": ["Makespan", "Machines", "Operations", "Runtime"],
+        "cvrp": ["Total distance", "Vehicles used", "Capacity used", "Optimality gap"],
+        "tsp": ["Tour length", "Cities", "Runtime", "Optimality gap"],
+    }[kind]
 
 
 @pytest.mark.skipif(not INSTALLED, reason="no solver backend installed")
